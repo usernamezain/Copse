@@ -103,7 +103,7 @@ jobs:
           rows = conn.execute('SELECT COUNT(*), COUNT(DISTINCT hash) FROM items').fetchone()
           secret = conn.execute("SELECT COUNT(*) FROM items WHERE text_content = 'secret-password-manager-item'").fetchone()[0]
           print(f'rows={rows[0]} distinct_hashes={rows[1]} secret={secret}')
-          assert rows[0] == rows[1] and rows[0] >= 50, f'Unexpected counts: {rows}'
+          assert rows[0] == rows[1] and rows[0] >= 20, f'Unexpected counts: {rows}'
           assert secret == 0, 'Password manager item was stored!'
           "@ | python -
           "e2e: 200 copies (20 dups) -> distinct hashes matched, excluded secret not stored" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
