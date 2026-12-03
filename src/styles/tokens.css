@@ -1,0 +1,117 @@
+:root,
+[data-theme='light'] {
+  /* Core palette from contact-glass-ideas.html */
+  --cream: #eef0e6;
+  --forest: #2b4a1f;
+  --moss: #6f9a4a;
+  --sage: #cfe0b8;
+  --ink: #1d2a17;
+  --glass: rgba(255, 255, 255, 0.38);
+  --glass-edge: rgba(255, 255, 255, 0.55);
+
+  /* Typography */
+  --serif: 'Fraunces', Georgia, serif;
+  --sans: 'DM Sans', system-ui, sans-serif;
+
+  /* Semantic surfaces & text (light) */
+  --bg-gradient: linear-gradient(160deg, var(--cream), var(--sage));
+  --bg-acrylic: rgba(238, 240, 230, 0.42);
+  --text-primary: var(--ink);
+  --text-heading: var(--forest);
+  --text-muted: #4d5c44;
+  --text-sub: #5b6a51;
+  --text-on-accent: #ffffff;
+
+  --surface-card: var(--glass);
+  --surface-well: rgba(255, 255, 255, 0.45);
+  --surface-well-focus: rgba(255, 255, 255, 0.75);
+  --surface-pill: rgba(255, 255, 255, 0.35);
+  --surface-seg: rgba(255, 255, 255, 0.3);
+  --surface-hover: rgba(255, 255, 255, 0.55);
+
+  --border-glass-top: rgba(255, 255, 255, 0.7);
+  --border-glass-bottom: rgba(255, 255, 255, 0.08);
+  --border-control: rgba(255, 255, 255, 0.75);
+  --border-pill: rgba(255, 255, 255, 0.7);
+  --divider: rgba(43, 74, 31, 0.25);
+
+  --accent: var(--forest);
+  --accent-secondary: var(--moss);
+  --specular-color: #ffffff;
+  --spotlight-color: rgba(255, 255, 255, 0.55);
+  --sheen-color: rgba(255, 255, 255, 0.45);
+
+  /* Dark dock surface */
+  --dock-bg: rgba(29, 42, 23, 0.55);
+  --dock-text: #e8efe0;
+  --dock-edge: rgba(255, 255, 255, 0.18);
+  --dock-hover: rgba(255, 255, 255, 0.14);
+  --dock-cta-bg: #ffffff;
+  --dock-cta-text: var(--ink);
+
+  /* Live pill */
+  --live-bg: rgba(156, 196, 106, 0.35);
+  --live-text: #3d6a22;
+  --live-dot: #5aa02c;
+
+  /* Shadows */
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 24px 60px -24px rgba(43, 74, 31, 0.35);
+  --shadow-well: inset 0 2px 6px rgba(43, 74, 31, 0.08);
+  --shadow-well-focus: inset 0 2px 6px rgba(43, 74, 31, 0.06), 0 0 0 4px rgba(111, 154, 74, 0.3);
+  --shadow-chip-active: 0 10px 24px -8px rgba(43, 74, 31, 0.6), 0 0 0 4px rgba(111, 154, 74, 0.25);
+  --shadow-thumb: 0 8px 20px -6px rgba(43, 74, 31, 0.6);
+  --shadow-primary: 0 14px 30px -12px rgba(43, 74, 31, 0.7);
+  --shadow-dock: 0 20px 50px -16px rgba(0, 0, 0, 0.5);
+
+  /* Radii */
+  --radius-card: 28px;
+  --radius-inner: 18px;
+  --radius-input: 16px;
+  --radius-btn-sm: 12px;
+  --radius-pill: 999px;
+
+  /* Easing */
+  --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
+  --ease-pop: cubic-bezier(0.3, 1.6, 0.5, 1);
+  --ease-out: ease-out;
+}
+
+[data-theme='dark'] {
+  --bg-gradient: linear-gradient(160deg, var(--forest), var(--ink));
+  --bg-acrylic: rgba(29, 42, 23, 0.55);
+  --text-primary: #e8efe0;
+  --text-heading: #e8efe0;
+  --text-muted: rgba(232, 239, 224, 0.75);
+  --text-sub: rgba(232, 239, 224, 0.65);
+  --text-on-accent: #1d2a17;
+
+  --surface-card: rgba(29, 42, 23, 0.55);
+  --surface-well: rgba(29, 42, 23, 0.45);
+  --surface-well-focus: rgba(29, 42, 23, 0.72);
+  --surface-pill: rgba(255, 255, 255, 0.08);
+  --surface-seg: rgba(255, 255, 255, 0.08);
+  --surface-hover: rgba(255, 255, 255, 0.12);
+
+  --border-glass-top: rgba(255, 255, 255, 0.22);
+  --border-glass-bottom: rgba(255, 255, 255, 0.06);
+  --border-control: rgba(255, 255, 255, 0.18);
+  --border-pill: rgba(255, 255, 255, 0.18);
+  --divider: rgba(232, 239, 224, 0.18);
+
+  --accent: var(--moss);
+  --accent-secondary: var(--sage);
+  --specular-color: rgba(232, 239, 224, 0.8);
+  --spotlight-color: rgba(111, 154, 74, 0.22);
+  --sheen-color: rgba(255, 255, 255, 0.35);
+
+  --live-bg: rgba(111, 154, 74, 0.28);
+  --live-text: #cfe0b8;
+  --live-dot: #6f9a4a;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 24px 60px -24px rgba(0, 0, 0, 0.55);
+  --shadow-well: inset 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-well-focus: inset 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 4px rgba(111, 154, 74, 0.35);
+  --shadow-chip-active: 0 10px 24px -8px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(111, 154, 74, 0.3);
+  --shadow-thumb: 0 8px 20px -6px rgba(0, 0, 0, 0.5);
+  --shadow-primary: 0 14px 30px -12px rgba(0, 0, 0, 0.6);
+}

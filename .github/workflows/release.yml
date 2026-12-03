@@ -1,0 +1,143 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches package.json, Cargo.toml, and tauri.conf.json
+        shell: pwsh
+        run: |
+          $tagVersion = "${{ github.ref_name }}".TrimStart('v')
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoMatch = [regex]::Match((Get-Content src-tauri/Cargo.toml -Raw), '(?m)^version = "([^"]+)"')
+          $cargoVersion = $cargoMatch.Groups[1].Value
+
+          if ($tagVersion -ne $pkgVersion -or $tagVersion -ne $tauriVersion -or $tagVersion -ne $cargoVersion) {
+            Write-Error "Version mismatch! tag=$tagVersion package.json=$pkgVersion tauri.conf.json=$tauriVersion Cargo.toml=$cargoVersion"
+            exit 1
+          }
+          Write-Host "Version guard passed: $tagVersion"
+
+  build:
+    needs: guard
+    if: always() && (needs.guard.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri bundles (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm tauri build --bundles nsis,msi
+
+      - name: Create draft release with NSIS and MSI
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: '${{ github.ref_name }}'
+          releaseDraft: true
+          args: --bundles nsis,msi
+
+      - name: Stage stable-named assets and generate checksums.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staged | Out-Null
+          $nsis = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          $msi = Get-ChildItem -Path "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          Copy-Item $nsis.FullName "staged/Copse-Setup.exe"
+          Copy-Item $msi.FullName "staged/Copse-x64.msi"
+          Compress-Archive -Path "src-tauri/target/release/copse.exe" -DestinationPath "staged/Copse-Portable.zip" -Force
+
+          $hashes = Get-ChildItem -Path "staged/*" | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          $hashes | Set-Content -Path "staged/checksums.txt" -Encoding UTF8
+
+      - name: Verify README links against staged assets (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/verify-readme-links.mjs --dir staged
+
+      - name: Upload staged artifacts (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: copse-staged-packages
+          path: staged/*
+
+      - name: Upload stable-named assets to draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" staged/Copse-Setup.exe staged/Copse-x64.msi staged/Copse-Portable.zip staged/checksums.txt --clobber
+
+      - name: Verify README links against draft release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/verify-readme-links.mjs --tag "${{ github.ref_name }}"
+
+      - name: Generate release notes and publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $checksums = Get-Content "staged/checksums.txt" -Raw
+          $template = (Get-Content ".github/release-template.md" -Raw).Replace("__CHECKSUMS__", $checksums.Trim())
+          $generated = (gh api "repos/${{ github.repository }}/releases/generate-notes" -f tag_name="$tag" --jq '.body')
+          $body = "$template`n---`n`n$generated"
+          $body | Set-Content -Path "release-notes.md" -Encoding UTF8
+
+          if ($tag -match '-') {
+            gh release edit $tag --draft=false --prerelease --notes-file release-notes.md
+          } else {
+            gh release edit $tag --draft=false --latest --notes-file release-notes.md
+          }
+
+# Optional: enable after first manual submission to microsoft/winget-pkgs
+#  winget:
+#    needs: build
+#    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+#    runs-on: windows-latest
+#    steps:
+#      - uses: vedantmgoyal9/winget-releaser@main
+#        with:
+#          identifier: usernamezain.Copse
+#          installers-regex: '\.msi$'
+#          token: ${{ secrets.WINGET_TOKEN }}
