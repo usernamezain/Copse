@@ -80,11 +80,11 @@ jobs:
 
           for ($i = 0; $i -lt 180; $i++) {
             Set-Clipboard -Value "copse-e2e-item-$i"
-            Start-Sleep -Milliseconds 15
+            Start-Sleep -Milliseconds 40
           }
           for ($i = 0; $i -lt 20; $i++) {
             Set-Clipboard -Value "copse-e2e-item-$i"
-            Start-Sleep -Milliseconds 15
+            Start-Sleep -Milliseconds 40
           }
 
           Add-Type -AssemblyName System.Windows.Forms
