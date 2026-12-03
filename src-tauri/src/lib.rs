@@ -104,13 +104,11 @@ pub fn run() {
             let _ = app.global_shortcut().register(default_sc);
 
             let db_path = db::app_data_dir()
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?
+                .map_err(std::io::Error::other)?
                 .join("copse.db");
-            let db_writer = db::DbWriter::start(db_path)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let db_writer = db::DbWriter::start(db_path).map_err(std::io::Error::other)?;
             app.manage(db_writer.clone());
-            clipboard::listener::start_listener(db_writer)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            clipboard::listener::start_listener(db_writer).map_err(std::io::Error::other)?;
 
             Ok(())
         })
