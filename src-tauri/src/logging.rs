@@ -16,21 +16,21 @@ fn log_path() -> Option<PathBuf> {
 }
 
 fn rotate_if_needed(path: &PathBuf) {
-    if let Ok(meta) = fs::metadata(path) {
-        if meta.len() >= MAX_LOG_BYTES {
-            for i in (1..=KEEP_FILES).rev() {
-                let src = if i == 1 {
-                    path.clone()
-                } else {
-                    path.with_extension(format!("log.{}", i - 1))
-                };
-                let dst = path.with_extension(format!("log.{i}"));
-                if dst.exists() {
-                    let _ = fs::remove_file(&dst);
-                }
-                if src.exists() {
-                    let _ = fs::rename(&src, &dst);
-                }
+    if let Ok(meta) = fs::metadata(path)
+        && meta.len() >= MAX_LOG_BYTES
+    {
+        for i in (1..=KEEP_FILES).rev() {
+            let src = if i == 1 {
+                path.clone()
+            } else {
+                path.with_extension(format!("log.{}", i - 1))
+            };
+            let dst = path.with_extension(format!("log.{i}"));
+            if dst.exists() {
+                let _ = fs::remove_file(&dst);
+            }
+            if src.exists() {
+                let _ = fs::rename(&src, &dst);
             }
         }
     }

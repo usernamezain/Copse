@@ -39,20 +39,20 @@ pub fn run() {
                     if event.state() == ShortcutState::Pressed {
                         let default_sc =
                             Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyV);
-                        if shortcut == &default_sc {
-                            if let Some(popup) = app.get_webview_window("popup") {
-                                if popup.is_visible().unwrap_or(false) {
-                                    let _ = popup.hide();
-                                } else {
-                                    paste::capture_foreground_window();
-                                    let scale = popup.scale_factor().unwrap_or(1.0);
-                                    let w = (420.0 * scale) as i32;
-                                    let h = (560.0 * scale) as i32;
-                                    paste::position_near_cursor(&popup, w, h);
-                                    let _ = popup.show();
-                                    let _ = popup.set_focus();
-                                    let _ = popup.emit("popup-opened", ());
-                                }
+                        if shortcut == &default_sc
+                            && let Some(popup) = app.get_webview_window("popup")
+                        {
+                            if popup.is_visible().unwrap_or(false) {
+                                let _ = popup.hide();
+                            } else {
+                                paste::capture_foreground_window();
+                                let scale = popup.scale_factor().unwrap_or(1.0);
+                                let w = (420.0 * scale) as i32;
+                                let h = (560.0 * scale) as i32;
+                                paste::position_near_cursor(&popup, w, h);
+                                let _ = popup.show();
+                                let _ = popup.set_focus();
+                                let _ = popup.emit("popup-opened", ());
                             }
                         }
                     }
