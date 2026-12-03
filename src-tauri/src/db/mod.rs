@@ -16,6 +16,15 @@ pub enum DbCommand {
         text: String,
         source_app: Option<String>,
     },
+    UpsertHtml {
+        html: String,
+        text: String,
+        source_app: Option<String>,
+    },
+    UpsertFiles {
+        paths: Vec<String>,
+        source_app: Option<String>,
+    },
     UpsertImage {
         saved: crate::images::SavedImage,
         source_app: Option<String>,
@@ -72,6 +81,71 @@ pub fn upsert_text(
     Ok(())
 }
 
+pub fn upsert_html(
+    conn: &Connection,
+    html: &str,
+    text: &str,
+    source_app: Option<&str>,
+) -> Result<(), rusqlite::Error> {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"html:");
+    hasher.update(html.as_bytes());
+    let hash = hasher.finalize();
+    let now = now_epoch_ms();
+    let byte_size = (html.len() + text.len()) as i64;
+
+    let mut stmt = conn.prepare_cached(
+        "INSERT INTO items (kind, hash, text_content, html_content, byte_size, source_app, created_at, last_used_at, use_count)
+         VALUES ('html', ?1, ?2, ?3, ?4, ?5, ?6, ?6, 1)
+         ON CONFLICT(hash) DO UPDATE SET
+           deleted_at = NULL,
+           last_used_at = excluded.last_used_at,
+           use_count = items.use_count + 1",
+    )?;
+    stmt.execute(params![
+        hash.as_bytes().as_slice(),
+        text,
+        html,
+        byte_size,
+        source_app,
+        now
+    ])?;
+    Ok(())
+}
+
+pub fn upsert_files(
+    conn: &Connection,
+    paths: &[String],
+    source_app: Option<&str>,
+) -> Result<(), rusqlite::Error> {
+    let files_json = serde_json::to_string(paths).unwrap_or_else(|_| "[]".to_string());
+    let text = paths.join("\n");
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"files:");
+    hasher.update(files_json.as_bytes());
+    let hash = hasher.finalize();
+    let now = now_epoch_ms();
+    let byte_size = files_json.len() as i64;
+
+    let mut stmt = conn.prepare_cached(
+        "INSERT INTO items (kind, hash, text_content, files_json, byte_size, source_app, created_at, last_used_at, use_count)
+         VALUES ('files', ?1, ?2, ?3, ?4, ?5, ?6, ?6, 1)
+         ON CONFLICT(hash) DO UPDATE SET
+           deleted_at = NULL,
+           last_used_at = excluded.last_used_at,
+           use_count = items.use_count + 1",
+    )?;
+    stmt.execute(params![
+        hash.as_bytes().as_slice(),
+        text,
+        files_json,
+        byte_size,
+        source_app,
+        now
+    ])?;
+    Ok(())
+}
+
 pub fn upsert_image(
     conn: &Connection,
     saved: &crate::images::SavedImage,
@@ -117,6 +191,16 @@ impl DbWriter {
                         DbCommand::UpsertText { text, source_app } => {
                             let _ = upsert_text(&conn, &text, source_app.as_deref());
                         }
+                        DbCommand::UpsertHtml {
+                            html,
+                            text,
+                            source_app,
+                        } => {
+                            let _ = upsert_html(&conn, &html, &text, source_app.as_deref());
+                        }
+                        DbCommand::UpsertFiles { paths, source_app } => {
+                            let _ = upsert_files(&conn, &paths, source_app.as_deref());
+                        }
                         DbCommand::UpsertImage { saved, source_app } => {
                             let _ = upsert_image(&conn, &saved, source_app.as_deref());
                         }
@@ -134,6 +218,18 @@ impl DbWriter {
 
     pub fn upsert_text(&self, text: String, source_app: Option<String>) {
         let _ = self.tx.send(DbCommand::UpsertText { text, source_app });
+    }
+
+    pub fn upsert_html(&self, html: String, text: String, source_app: Option<String>) {
+        let _ = self.tx.send(DbCommand::UpsertHtml {
+            html,
+            text,
+            source_app,
+        });
+    }
+
+    pub fn upsert_files(&self, paths: Vec<String>, source_app: Option<String>) {
+        let _ = self.tx.send(DbCommand::UpsertFiles { paths, source_app });
     }
 
     pub fn upsert_image(&self, saved: crate::images::SavedImage, source_app: Option<String>) {
@@ -279,5 +375,26 @@ mod tests {
                 .len(),
             0
         );
+    }
+
+    #[test]
+    fn html_and_files_capture_and_missing_check() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrations::run_migrations(&mut conn).expect("migrations");
+
+        upsert_html(&conn, "<b>Hello</b>", "Hello", Some("winword.exe")).expect("html");
+        upsert_files(
+            &conn,
+            &["C:\\nonexistent\\missing_file_12345.txt".to_string()],
+            Some("explorer.exe"),
+        )
+        .expect("files");
+
+        let res = queries::list_items(&conn, "history", None, 15).expect("list");
+        assert_eq!(res.items.len(), 2);
+        let files_item = res.items.iter().find(|i| i.kind == "files").expect("files");
+        assert!(files_item.files_missing);
+        let html_item = res.items.iter().find(|i| i.kind == "html").expect("html");
+        assert_eq!(html_item.html_content.as_deref(), Some("<b>Hello</b>"));
     }
 }

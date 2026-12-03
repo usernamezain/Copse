@@ -12,6 +12,9 @@ interface ClipboardItem {
   id: number;
   kind: string;
   text_content: string | null;
+  html_content: string | null;
+  files_json: string | null;
+  files_missing: boolean;
   image_path: string | null;
   thumb_path: string | null;
   width: number | null;
@@ -288,6 +291,12 @@ export function Popup() {
                 >
                   <span>
                     {item.pinned ? 'Pinned · ' : ''}
+                    {item.kind === 'html' ? 'Rich · ' : ''}
+                    {item.kind === 'files'
+                      ? item.files_missing
+                        ? 'Files (missing) · '
+                        : 'Files · '
+                      : ''}
                     {item.source_app ?? 'Unknown'}
                   </span>
                   <span>

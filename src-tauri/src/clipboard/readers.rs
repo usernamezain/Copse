@@ -21,6 +21,7 @@ pub mod win32 {
 
     const CF_UNICODETEXT_FMT: u32 = 13;
     const CF_DIB_FMT: u32 = 8;
+    const CF_HDROP_FMT: u32 = 15;
     const CF_DIBV5_FMT: u32 = 17;
 
     pub enum ClipboardImage {
@@ -136,6 +137,51 @@ pub mod win32 {
             .file_name()
             .and_then(|n| n.to_str())
             .map(|s| s.to_string())
+    }
+
+    pub fn read_html_format() -> Option<String> {
+        let html_fmt = unsafe { RegisterClipboardFormatW(w!("HTML Format")) };
+        if html_fmt == 0 || unsafe { IsClipboardFormatAvailable(html_fmt) }.is_err() {
+            return None;
+        }
+        let bytes = read_hglobal_bytes(html_fmt)?;
+        let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        let html = String::from_utf8_lossy(&bytes[..len]).into_owned();
+        if html.trim().is_empty() {
+            None
+        } else {
+            Some(html)
+        }
+    }
+
+    pub fn read_files() -> Option<Vec<String>> {
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+
+        if unsafe { IsClipboardFormatAvailable(CF_HDROP_FMT) }.is_err() {
+            return None;
+        }
+        let handle = unsafe { GetClipboardData(CF_HDROP_FMT) }.ok()?;
+        let hdrop = HDROP(handle.0);
+        let count = unsafe { DragQueryFileW(hdrop, u32::MAX, None) };
+        if count == 0 {
+            return None;
+        }
+        let mut paths = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let len = unsafe { DragQueryFileW(hdrop, i, None) };
+            if len == 0 {
+                continue;
+            }
+            let mut buf = vec![0u16; (len + 1) as usize];
+            let copied = unsafe { DragQueryFileW(hdrop, i, Some(&mut buf)) };
+            if copied > 0 {
+                let path = OsString::from_wide(&buf[..copied as usize])
+                    .to_string_lossy()
+                    .into_owned();
+                paths.push(path);
+            }
+        }
+        if paths.is_empty() { None } else { Some(paths) }
     }
 
     pub fn read_image() -> Option<ClipboardImage> {

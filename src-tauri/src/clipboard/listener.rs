@@ -39,19 +39,46 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
                 let start = std::time::Instant::now();
                 if win32::should_exclude_from_history() {
                     crate::logging::log_event("clipboard", "excluded=true");
-                } else if let Some(text) = win32::read_unicode_text() {
+                } else if let Some(paths) = win32::read_files() {
                     let source_app = win32::source_app_name();
-                    let byte_len = text.len();
+                    let count = paths.len();
                     DB_WRITER.with(|cell| {
                         if let Some(db) = cell.borrow().as_ref() {
-                            db.upsert_text(text, source_app);
+                            db.upsert_files(paths, source_app);
                         }
                     });
                     let elapsed_ms = start.elapsed().as_millis();
                     crate::logging::log_event(
                         "clipboard",
-                        &format!("fmt=CF_UNICODETEXT bytes={byte_len} dur_ms={elapsed_ms}"),
+                        &format!("fmt=CF_HDROP count={count} dur_ms={elapsed_ms}"),
                     );
+                } else if let Some(text) = win32::read_unicode_text() {
+                    let source_app = win32::source_app_name();
+                    let byte_len = text.len();
+                    if let Some(html) = win32::read_html_format() {
+                        let html_len = html.len();
+                        DB_WRITER.with(|cell| {
+                            if let Some(db) = cell.borrow().as_ref() {
+                                db.upsert_html(html, text, source_app);
+                            }
+                        });
+                        let elapsed_ms = start.elapsed().as_millis();
+                        crate::logging::log_event(
+                            "clipboard",
+                            &format!("fmt=HTML bytes={html_len} dur_ms={elapsed_ms}"),
+                        );
+                    } else {
+                        DB_WRITER.with(|cell| {
+                            if let Some(db) = cell.borrow().as_ref() {
+                                db.upsert_text(text, source_app);
+                            }
+                        });
+                        let elapsed_ms = start.elapsed().as_millis();
+                        crate::logging::log_event(
+                            "clipboard",
+                            &format!("fmt=CF_UNICODETEXT bytes={byte_len} dur_ms={elapsed_ms}"),
+                        );
+                    }
                 } else if let Some(img) = win32::read_image() {
                     let source_app = win32::source_app_name();
                     if let Ok(data_dir) = crate::db::app_data_dir() {

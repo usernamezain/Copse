@@ -16,6 +16,9 @@ pub struct ClipboardItem {
     pub id: i64,
     pub kind: String,
     pub text_content: Option<String>,
+    pub html_content: Option<String>,
+    pub files_json: Option<String>,
+    pub files_missing: bool,
     pub image_path: Option<String>,
     pub thumb_path: Option<String>,
     pub width: Option<i64>,
@@ -43,20 +46,34 @@ fn now_epoch_ms() -> i64 {
 }
 
 fn map_item(r: &rusqlite::Row<'_>) -> Result<ClipboardItem, rusqlite::Error> {
+    let kind: String = r.get(1)?;
+    let files_json: Option<String> = r.get(4)?;
+    let files_missing = if kind == "files" {
+        files_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str::<Vec<String>>(j).ok())
+            .is_some_and(|paths| paths.iter().any(|p| !Path::new(p).exists()))
+    } else {
+        false
+    };
+
     Ok(ClipboardItem {
         id: r.get(0)?,
-        kind: r.get(1)?,
+        kind,
         text_content: r.get(2)?,
-        image_path: r.get(3)?,
-        thumb_path: r.get(4)?,
-        width: r.get(5)?,
-        height: r.get(6)?,
-        byte_size: r.get(7)?,
-        source_app: r.get(8)?,
-        pinned: r.get::<_, i64>(9)? != 0,
-        pin_order: r.get(10)?,
-        deleted_at: r.get(11)?,
-        last_used_at: r.get(12)?,
+        html_content: r.get(3)?,
+        files_json,
+        files_missing,
+        image_path: r.get(5)?,
+        thumb_path: r.get(6)?,
+        width: r.get(7)?,
+        height: r.get(8)?,
+        byte_size: r.get(9)?,
+        source_app: r.get(10)?,
+        pinned: r.get::<_, i64>(11)? != 0,
+        pin_order: r.get(12)?,
+        deleted_at: r.get(13)?,
+        last_used_at: r.get(14)?,
     })
 }
 
@@ -91,7 +108,7 @@ pub fn list_items(
     match (tab, cursor) {
         ("pinned", Some(c)) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, html_content, files_json, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL AND pinned = 1
                    AND (COALESCE(pin_order, 0) > ?1 OR (COALESCE(pin_order, 0) = ?1 AND id > ?2))
@@ -105,7 +122,7 @@ pub fn list_items(
         }
         ("pinned", None) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, html_content, files_json, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL AND pinned = 1
                  ORDER BY COALESCE(pin_order, 0) ASC, id ASC
@@ -118,7 +135,7 @@ pub fn list_items(
         }
         ("trash", Some(c)) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, html_content, files_json, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NOT NULL
                    AND (deleted_at < ?1 OR (deleted_at = ?1 AND id < ?2))
@@ -132,7 +149,7 @@ pub fn list_items(
         }
         ("trash", None) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, html_content, files_json, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NOT NULL
                  ORDER BY deleted_at DESC, id DESC
@@ -145,7 +162,7 @@ pub fn list_items(
         }
         (_, Some(c)) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, html_content, files_json, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL
                    AND (last_used_at < ?1 OR (last_used_at = ?1 AND id < ?2))
@@ -159,7 +176,7 @@ pub fn list_items(
         }
         (_, None) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, html_content, files_json, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL
                  ORDER BY last_used_at DESC, id DESC
@@ -200,6 +217,8 @@ pub fn list_items(
 pub struct PastePayload {
     pub kind: String,
     pub text_content: Option<String>,
+    pub html_content: Option<String>,
+    pub files_json: Option<String>,
     pub image_path: Option<String>,
 }
 
@@ -207,14 +226,17 @@ pub fn get_item_for_paste(
     conn: &Connection,
     id: i64,
 ) -> Result<Option<PastePayload>, rusqlite::Error> {
-    let mut stmt =
-        conn.prepare_cached("SELECT kind, text_content, image_path FROM items WHERE id = ?1")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT kind, text_content, html_content, files_json, image_path FROM items WHERE id = ?1",
+    )?;
     let mut rows = stmt.query(params![id])?;
     if let Some(row) = rows.next()? {
         Ok(Some(PastePayload {
             kind: row.get(0)?,
             text_content: row.get(1)?,
-            image_path: row.get(2)?,
+            html_content: row.get(2)?,
+            files_json: row.get(3)?,
+            image_path: row.get(4)?,
         }))
     } else {
         Ok(None)

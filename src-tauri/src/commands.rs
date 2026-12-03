@@ -27,23 +27,41 @@ pub fn paste_item(
     app: AppHandle,
     db: State<'_, DbWriter>,
     id: i64,
-    _plain_text: bool,
+    plain_text: bool,
 ) -> Result<(), String> {
     let conn = db.open_readonly()?;
     let payload = queries::get_item_for_paste(&conn, id)
         .map_err(|e| format!("Failed to read item: {e}"))?
         .ok_or_else(|| "Item not found".to_string())?;
 
-    if payload.kind == "image" {
-        let path = payload
-            .image_path
-            .ok_or_else(|| "Image path missing".to_string())?;
-        writers::write_image_from_path(&path)?;
-    } else {
-        let text = payload
-            .text_content
-            .ok_or_else(|| "Text content missing".to_string())?;
-        writers::write_unicode_text(&text)?;
+    match payload.kind.as_str() {
+        "image" => {
+            let path = payload
+                .image_path
+                .ok_or_else(|| "Image path missing".to_string())?;
+            writers::write_image_from_path(&path)?;
+        }
+        "html" if !plain_text => {
+            let html = payload
+                .html_content
+                .ok_or_else(|| "HTML content missing".to_string())?;
+            let text = payload.text_content.unwrap_or_default();
+            writers::write_html_and_text(&html, &text)?;
+        }
+        "files" => {
+            let files_json = payload
+                .files_json
+                .ok_or_else(|| "Files JSON missing".to_string())?;
+            let paths: Vec<String> = serde_json::from_str(&files_json)
+                .map_err(|e| format!("Invalid files JSON: {e}"))?;
+            writers::write_files(&paths)?;
+        }
+        _ => {
+            let text = payload
+                .text_content
+                .ok_or_else(|| "Text content missing".to_string())?;
+            writers::write_unicode_text(&text)?;
+        }
     }
 
     if let Some(popup) = app.get_webview_window("popup") {
