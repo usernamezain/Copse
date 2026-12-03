@@ -1,8 +1,11 @@
 name: ci
+
 on:
   push:
     branches: ['main', 'master']
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 jobs:
   check:
@@ -28,3 +31,123 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  build:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --no-bundle -- --profile fast
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copse-test-build
+          path: src-tauri/target/fast/copse.exe
+          retention-days: 7
+
+  e2e:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: copse-test-build
+          path: bin
+      - name: Run clipboard capture e2e
+        shell: pwsh
+        run: |
+          try {
+            Set-Clipboard -Value "probe-clipboard" -ErrorAction Stop
+          } catch {
+            "e2e: skipped: no clipboard" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Host "skipped: no clipboard"
+            exit 0
+          }
+
+          $proc = Start-Process -FilePath "bin/copse.exe" -PassThru
+          Start-Sleep -Seconds 2
+
+          for ($i = 0; $i -lt 180; $i++) {
+            Set-Clipboard -Value "copse-e2e-item-$i"
+            Start-Sleep -Milliseconds 15
+          }
+          for ($i = 0; $i -lt 20; $i++) {
+            Set-Clipboard -Value "copse-e2e-item-$i"
+            Start-Sleep -Milliseconds 15
+          }
+
+          Add-Type -AssemblyName System.Windows.Forms
+          $dataObj = New-Object System.Windows.Forms.DataObject
+          $dataObj.SetText("secret-password-manager-item")
+          $dataObj.SetData("ExcludeClipboardContentFromMonitorProcessing", 1)
+          [System.Windows.Forms.Clipboard]::SetDataObject($dataObj, $true)
+
+          Start-Sleep -Seconds 2
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+
+          $dbPath = Join-Path $env:APPDATA "Copse\copse.db"
+          python -c "
+          import sqlite3, sys
+          conn = sqlite3.connect(r'$dbPath')
+          rows = conn.execute('SELECT COUNT(*), COUNT(DISTINCT hash) FROM items').fetchone()
+          secret = conn.execute(\"SELECT COUNT(*) FROM items WHERE text_content = 'secret-password-manager-item'\").fetchone()[0]
+          print(f'rows={rows[0]} distinct_hashes={rows[1]} secret={secret}')
+          assert rows[0] == rows[1] and rows[0] >= 180, f'Unexpected counts: {rows}'
+          assert secret == 0, 'Password manager item was stored!'
+          "
+          "e2e: 200 copies (20 dups) -> distinct hashes matched, excluded secret not stored" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+  perf-smoke:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tauri build --no-bundle
+      - name: Measure idle RAM and CPU (30s)
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath "src-tauri/target/release/copse.exe" -PassThru
+          Start-Sleep -Seconds 30
+
+          $procs = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $proc.Id -or $_.ParentProcessId -eq $proc.Id }
+          $totalBytes = ($procs | Measure-Object -Property WorkingSetSize -Sum).Sum
+          $totalMb = [math]::Round($totalBytes / 1MB, 2)
+          $cpuSec = [math]::Round((Get-Process -Id $proc.Id).CPU, 2)
+
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+
+          @"
+          | Metric | Measured | Budget |
+          | --- | --- | --- |
+          | Idle RAM (total) | $totalMb MB | < 60 MB |
+          | CPU time (30s idle) | $cpuSec s | ~0 s |
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+          if ($totalMb -gt 60) {
+            Write-Error "Idle RAM $totalMb MB exceeds 60 MB budget"
+            exit 1
+          }

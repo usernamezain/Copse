@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod commands;
 pub mod db;
 pub mod images;
+pub mod logging;
 pub mod paste;
 pub mod search;
 pub mod settings;

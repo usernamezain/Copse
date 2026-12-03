@@ -133,4 +133,47 @@ mod tests {
             .expect("use_count");
         assert_eq!(use_count, 2);
     }
+
+    #[test]
+    fn fts_trigram_search_and_50k_cap() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrations::run_migrations(&mut conn).expect("migrations");
+
+        upsert_text(&conn, "hello clipboard manager world", Some("notepad.exe")).expect("insert");
+        let hits: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH '\"clipbo\"'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("fts match");
+        assert_eq!(hits, 1);
+
+        let long_text = format!("{}TAILMARKER", "a".repeat(50_000));
+        upsert_text(&conn, &long_text, None).expect("insert long");
+        let tail_hits: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH '\"TAILMARKER\"'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("fts tail");
+        assert_eq!(tail_hits, 0);
+    }
+
+    #[test]
+    fn migrations_set_user_version_and_are_idempotent() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrations::run_migrations(&mut conn).expect("first");
+        let v1: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("v1");
+        assert_eq!(v1, 1);
+
+        migrations::run_migrations(&mut conn).expect("second");
+        let v2: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .expect("v2");
+        assert_eq!(v2, 1);
+    }
 }

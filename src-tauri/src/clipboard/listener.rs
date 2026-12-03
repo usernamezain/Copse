@@ -36,17 +36,26 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
             }
 
             if win32::open_clipboard_with_retry(hwnd) {
-                if !win32::should_exclude_from_history() {
-                    if let Some(text) = win32::read_unicode_text() {
-                        let source_app = win32::source_app_name();
-                        DB_WRITER.with(|cell| {
-                            if let Some(db) = cell.borrow().as_ref() {
-                                db.upsert_text(text, source_app);
-                            }
-                        });
-                    }
+                let start = std::time::Instant::now();
+                if win32::should_exclude_from_history() {
+                    crate::logging::log_event("clipboard", "excluded=true");
+                } else if let Some(text) = win32::read_unicode_text() {
+                    let source_app = win32::source_app_name();
+                    let byte_len = text.len();
+                    DB_WRITER.with(|cell| {
+                        if let Some(db) = cell.borrow().as_ref() {
+                            db.upsert_text(text, source_app);
+                        }
+                    });
+                    let elapsed_ms = start.elapsed().as_millis();
+                    crate::logging::log_event(
+                        "clipboard",
+                        &format!("fmt=CF_UNICODETEXT bytes={byte_len} dur_ms={elapsed_ms}"),
+                    );
                 }
                 win32::close_clipboard();
+            } else {
+                crate::logging::log_event("clipboard", "open_clipboard_retry_exhausted");
             }
             return LRESULT(0);
         }
