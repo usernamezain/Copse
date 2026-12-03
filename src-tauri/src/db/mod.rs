@@ -1,5 +1,5 @@
 pub mod migrations;
-pub mod queries {}
+pub mod queries;
 pub mod schema;
 
 use std::path::{Path, PathBuf};
@@ -21,6 +21,7 @@ pub enum DbCommand {
 #[derive(Clone)]
 pub struct DbWriter {
     tx: Sender<DbCommand>,
+    db_path: PathBuf,
 }
 
 pub fn app_data_dir() -> Result<PathBuf, String> {
@@ -90,7 +91,11 @@ impl DbWriter {
             })
             .map_err(|e| format!("Failed to spawn DB writer thread: {e}"))?;
 
-        Ok(Self { tx })
+        Ok(Self { tx, db_path })
+    }
+
+    pub fn open_readonly(&self) -> Result<Connection, String> {
+        open_connection(&self.db_path).map_err(|e| format!("Failed to open DB: {e}"))
     }
 
     pub fn upsert_text(&self, text: String, source_app: Option<String>) {
