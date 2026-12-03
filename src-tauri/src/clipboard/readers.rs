@@ -6,7 +6,7 @@ pub mod win32 {
     use std::thread;
     use std::time::Duration;
 
-    use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, PWSTR};
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
     use windows::Win32::System::DataExchange::{
         CloseClipboard, GetClipboardData, GetClipboardOwner, IsClipboardFormatAvailable,
         OpenClipboard, RegisterClipboardFormatW,
@@ -17,7 +17,7 @@ pub mod win32 {
         QueryFullProcessImageNameW,
     };
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-    use windows::core::w;
+    use windows::core::{PWSTR, w};
 
     const CF_UNICODETEXT_FMT: u32 = 13;
 

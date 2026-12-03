@@ -6,7 +6,7 @@ pub fn write_unicode_text(text: &str) -> Result<(), String> {
 
     use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+        CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, SetClipboardData,
     };
     use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 
