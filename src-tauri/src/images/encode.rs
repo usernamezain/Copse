@@ -150,7 +150,7 @@ pub fn dynamic_image_to_dib(img: &DynamicImage) -> Vec<u8> {
     let rgba = img.to_rgba8();
     let w = rgba.width();
     let h = rgba.height();
-    let image_size = (w * h * 4) as u32;
+    let image_size = w * h * 4;
     let mut out = Vec::with_capacity(40 + image_size as usize);
 
     // BITMAPINFOHEADER (40 bytes)
