@@ -1,0 +1,136 @@
+#[cfg(target_os = "windows")]
+pub mod win32 {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::Path;
+    use std::thread;
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, PWSTR};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, GetClipboardOwner, IsClipboardFormatAvailable,
+        OpenClipboard, RegisterClipboardFormatW,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::core::w;
+
+    const CF_UNICODETEXT_FMT: u32 = 13;
+
+    pub fn open_clipboard_with_retry(hwnd: HWND) -> bool {
+        for attempt in 0..5 {
+            if unsafe { OpenClipboard(hwnd) }.is_ok() {
+                return true;
+            }
+            if attempt < 4 {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        false
+    }
+
+    pub fn should_exclude_from_history() -> bool {
+        let exclude_fmt =
+            unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) };
+        if exclude_fmt != 0 && unsafe { IsClipboardFormatAvailable(exclude_fmt) }.is_ok() {
+            return true;
+        }
+
+        let can_include_fmt =
+            unsafe { RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")) };
+        if can_include_fmt != 0 && unsafe { IsClipboardFormatAvailable(can_include_fmt) }.is_ok() {
+            if let Ok(handle) = unsafe { GetClipboardData(can_include_fmt) } {
+                let hglobal = HGLOBAL(handle.0);
+                let ptr = unsafe { GlobalLock(hglobal) };
+                if !ptr.is_null() {
+                    let size = unsafe { GlobalSize(hglobal) };
+                    let val = if size >= 4 {
+                        unsafe { *(ptr as *const u32) }
+                    } else if size >= 1 {
+                        unsafe { *(ptr as *const u8) as u32 }
+                    } else {
+                        1
+                    };
+                    let _ = unsafe { GlobalUnlock(hglobal) };
+                    if val == 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
+    pub fn read_unicode_text() -> Option<String> {
+        if unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT_FMT) }.is_err() {
+            return None;
+        }
+
+        let handle = unsafe { GetClipboardData(CF_UNICODETEXT_FMT) }.ok()?;
+        let hglobal = HGLOBAL(handle.0);
+        let ptr = unsafe { GlobalLock(hglobal) } as *const u16;
+        if ptr.is_null() {
+            return None;
+        }
+
+        let max_u16 = unsafe { GlobalSize(hglobal) } / 2;
+        let slice = unsafe { std::slice::from_raw_parts(ptr, max_u16) };
+        let len = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+        let text = OsString::from_wide(&slice[..len])
+            .to_string_lossy()
+            .into_owned();
+
+        let _ = unsafe { GlobalUnlock(hglobal) };
+
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    }
+
+    pub fn source_app_name() -> Option<String> {
+        let owner = unsafe { GetClipboardOwner() }.ok()?;
+        if owner.0.is_null() {
+            return None;
+        }
+
+        let mut pid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(owner, Some(&mut pid)) };
+        if pid == 0 {
+            return None;
+        }
+
+        let process: HANDLE =
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let mut buf = vec![0u16; 512];
+        let mut size = buf.len() as u32;
+        let ok = unsafe {
+            QueryFullProcessImageNameW(
+                process,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut size,
+            )
+        };
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(process) };
+        ok.ok()?;
+
+        let path_str = OsString::from_wide(&buf[..size as usize])
+            .to_string_lossy()
+            .into_owned();
+        Path::new(&path_str)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_string())
+    }
+
+    pub fn close_clipboard() {
+        let _ = unsafe { CloseClipboard() };
+    }
+}

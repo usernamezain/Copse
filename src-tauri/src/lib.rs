@@ -58,6 +58,15 @@ pub fn run() {
                 let _ = windows::apply_acrylic(&window, true);
             }
 
+            let db_path = db::app_data_dir()
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?
+                .join("copse.db");
+            let db_writer = db::DbWriter::start(db_path)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            app.manage(db_writer.clone());
+            clipboard::listener::start_listener(db_writer)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+
             Ok(())
         })
         .run(tauri::generate_context!())

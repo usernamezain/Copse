@@ -48,7 +48,7 @@ tauriConf.version = nextVersion;
 writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + '\n', 'utf8');
 
 // 4. Update CHANGELOG.md from Conventional Commits since last tag
-let lastTag = '';
+let lastTag;
 try {
   lastTag = git(['describe', '--tags', '--abbrev=0']);
 } catch {
