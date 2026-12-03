@@ -1,3 +1,7 @@
+use std::fs;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +19,8 @@ pub struct ClipboardItem {
     pub byte_size: i64,
     pub source_app: Option<String>,
     pub pinned: bool,
+    pub pin_order: Option<i64>,
+    pub deleted_at: Option<i64>,
     pub last_used_at: i64,
 }
 
@@ -25,65 +31,136 @@ pub struct ListItemsResponse {
     pub total_count: i64,
 }
 
+fn now_epoch_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn map_item(r: &rusqlite::Row<'_>) -> Result<ClipboardItem, rusqlite::Error> {
+    Ok(ClipboardItem {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        text_content: r.get(2)?,
+        byte_size: r.get(3)?,
+        source_app: r.get(4)?,
+        pinned: r.get::<_, i64>(5)? != 0,
+        pin_order: r.get(6)?,
+        deleted_at: r.get(7)?,
+        last_used_at: r.get(8)?,
+    })
+}
+
 pub fn list_items(
     conn: &Connection,
-    _tab: &str,
+    tab: &str,
     cursor: Option<Cursor>,
     limit: usize,
 ) -> Result<ListItemsResponse, rusqlite::Error> {
-    let fetch_limit = (limit.clamp(1, 50) + 1) as i64;
+    let limit = limit.clamp(1, 50);
+    let fetch_limit = (limit + 1) as i64;
 
-    let total_count: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL",
-        [],
-        |r| r.get(0),
-    )?;
+    let total_count: i64 = match tab {
+        "pinned" => conn.query_row(
+            "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL AND pinned = 1",
+            [],
+            |r| r.get(0),
+        )?,
+        "trash" => conn.query_row(
+            "SELECT COUNT(*) FROM items WHERE deleted_at IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )?,
+        _ => conn.query_row(
+            "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?,
+    };
 
     let mut items = Vec::new();
-    if let Some(c) = cursor {
-        let mut stmt = conn.prepare_cached(
-            "SELECT id, kind, text_content, byte_size, source_app, pinned, last_used_at
-             FROM items
-             WHERE deleted_at IS NULL
-               AND (last_used_at < ?1 OR (last_used_at = ?1 AND id < ?2))
-             ORDER BY last_used_at DESC, id DESC
-             LIMIT ?3",
-        )?;
-        let rows = stmt.query_map(params![c.last_used_at, c.id, fetch_limit], |r| {
-            Ok(ClipboardItem {
-                id: r.get(0)?,
-                kind: r.get(1)?,
-                text_content: r.get(2)?,
-                byte_size: r.get(3)?,
-                source_app: r.get(4)?,
-                pinned: r.get::<_, i64>(5)? != 0,
-                last_used_at: r.get(6)?,
-            })
-        })?;
-        for row in rows {
-            items.push(row?);
+    match (tab, cursor) {
+        ("pinned", Some(c)) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                 FROM items
+                 WHERE deleted_at IS NULL AND pinned = 1
+                   AND (COALESCE(pin_order, 0) > ?1 OR (COALESCE(pin_order, 0) = ?1 AND id > ?2))
+                 ORDER BY COALESCE(pin_order, 0) ASC, id ASC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![c.last_used_at, c.id, fetch_limit], map_item)?;
+            for row in rows {
+                items.push(row?);
+            }
         }
-    } else {
-        let mut stmt = conn.prepare_cached(
-            "SELECT id, kind, text_content, byte_size, source_app, pinned, last_used_at
-             FROM items
-             WHERE deleted_at IS NULL
-             ORDER BY last_used_at DESC, id DESC
-             LIMIT ?1",
-        )?;
-        let rows = stmt.query_map(params![fetch_limit], |r| {
-            Ok(ClipboardItem {
-                id: r.get(0)?,
-                kind: r.get(1)?,
-                text_content: r.get(2)?,
-                byte_size: r.get(3)?,
-                source_app: r.get(4)?,
-                pinned: r.get::<_, i64>(5)? != 0,
-                last_used_at: r.get(6)?,
-            })
-        })?;
-        for row in rows {
-            items.push(row?);
+        ("pinned", None) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                 FROM items
+                 WHERE deleted_at IS NULL AND pinned = 1
+                 ORDER BY COALESCE(pin_order, 0) ASC, id ASC
+                 LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![fetch_limit], map_item)?;
+            for row in rows {
+                items.push(row?);
+            }
+        }
+        ("trash", Some(c)) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                 FROM items
+                 WHERE deleted_at IS NOT NULL
+                   AND (deleted_at < ?1 OR (deleted_at = ?1 AND id < ?2))
+                 ORDER BY deleted_at DESC, id DESC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![c.last_used_at, c.id, fetch_limit], map_item)?;
+            for row in rows {
+                items.push(row?);
+            }
+        }
+        ("trash", None) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                 FROM items
+                 WHERE deleted_at IS NOT NULL
+                 ORDER BY deleted_at DESC, id DESC
+                 LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![fetch_limit], map_item)?;
+            for row in rows {
+                items.push(row?);
+            }
+        }
+        (_, Some(c)) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                 FROM items
+                 WHERE deleted_at IS NULL
+                   AND (last_used_at < ?1 OR (last_used_at = ?1 AND id < ?2))
+                 ORDER BY last_used_at DESC, id DESC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![c.last_used_at, c.id, fetch_limit], map_item)?;
+            for row in rows {
+                items.push(row?);
+            }
+        }
+        (_, None) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                 FROM items
+                 WHERE deleted_at IS NULL
+                 ORDER BY last_used_at DESC, id DESC
+                 LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![fetch_limit], map_item)?;
+            for row in rows {
+                items.push(row?);
+            }
         }
     }
 
@@ -94,7 +171,11 @@ pub fn list_items(
 
     let next_cursor = if has_more {
         items.last().map(|last| Cursor {
-            last_used_at: last.last_used_at,
+            last_used_at: match tab {
+                "pinned" => last.pin_order.unwrap_or(0),
+                "trash" => last.deleted_at.unwrap_or(0),
+                _ => last.last_used_at,
+            },
             id: last.id,
         })
     } else {
@@ -116,4 +197,107 @@ pub fn get_item_text(conn: &Connection, id: i64) -> Result<Option<String>, rusql
     } else {
         Ok(None)
     }
+}
+
+pub fn toggle_pin(conn: &Connection, id: i64) -> Result<bool, rusqlite::Error> {
+    let currently_pinned: i64 =
+        conn.query_row("SELECT pinned FROM items WHERE id = ?1", params![id], |r| {
+            r.get(0)
+        })?;
+
+    if currently_pinned != 0 {
+        conn.execute(
+            "UPDATE items SET pinned = 0, pin_order = NULL WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(false)
+    } else {
+        let next_order: i64 = conn.query_row(
+            "SELECT COALESCE(MAX(pin_order), 0) + 1 FROM items WHERE pinned = 1",
+            [],
+            |r| r.get(0),
+        )?;
+        conn.execute(
+            "UPDATE items SET pinned = 1, pin_order = ?1 WHERE id = ?2",
+            params![next_order, id],
+        )?;
+        Ok(true)
+    }
+}
+
+pub fn reorder_pin(conn: &Connection, id: i64, new_order: i64) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "UPDATE items SET pin_order = ?1 WHERE id = ?2 AND pinned = 1",
+        params![new_order, id],
+    )?;
+    Ok(())
+}
+
+pub fn trash_item(conn: &Connection, id: i64) -> Result<(), rusqlite::Error> {
+    let now = now_epoch_ms();
+    conn.execute(
+        "UPDATE items SET deleted_at = ?1 WHERE id = ?2",
+        params![now, id],
+    )?;
+    Ok(())
+}
+
+pub fn restore_item(conn: &Connection, id: i64) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "UPDATE items SET deleted_at = NULL WHERE id = ?1",
+        params![id],
+    )?;
+    Ok(())
+}
+
+fn remove_file_if_exists(path: Option<&str>) {
+    if let Some(p) = path
+        && !p.is_empty()
+        && Path::new(p).exists()
+    {
+        let _ = fs::remove_file(p);
+    }
+}
+
+pub fn delete_permanently(conn: &Connection, id: i64) -> Result<(), rusqlite::Error> {
+    let mut stmt = conn.prepare_cached("SELECT image_path, thumb_path FROM items WHERE id = ?1")?;
+    let paths: Option<(Option<String>, Option<String>)> = {
+        let mut rows = stmt.query(params![id])?;
+        if let Some(row) = rows.next()? {
+            Some((row.get(0)?, row.get(1)?))
+        } else {
+            None
+        }
+    };
+
+    conn.execute("DELETE FROM items WHERE id = ?1", params![id])?;
+
+    if let Some((img, thumb)) = paths {
+        remove_file_if_exists(img.as_deref());
+        remove_file_if_exists(thumb.as_deref());
+    }
+    Ok(())
+}
+
+pub fn empty_trash(conn: &Connection) -> Result<usize, rusqlite::Error> {
+    let mut stmt = conn
+        .prepare_cached("SELECT image_path, thumb_path FROM items WHERE deleted_at IS NOT NULL")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, Option<String>>(1)?,
+        ))
+    })?;
+    let mut paths = Vec::new();
+    for row in rows {
+        paths.push(row?);
+    }
+
+    let deleted = conn.execute("DELETE FROM items WHERE deleted_at IS NOT NULL", [])?;
+
+    for (img, thumb) in paths {
+        remove_file_if_exists(img.as_deref());
+        remove_file_if_exists(thumb.as_deref());
+    }
+    Ok(deleted)
 }

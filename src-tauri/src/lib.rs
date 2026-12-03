@@ -32,6 +32,12 @@ pub fn run() {
             commands::list_items,
             commands::paste_item,
             commands::hide_popup,
+            commands::toggle_pin,
+            commands::reorder_pin,
+            commands::trash_item,
+            commands::restore_item,
+            commands::delete_permanently,
+            commands::empty_trash,
         ])
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()

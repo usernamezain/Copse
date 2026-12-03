@@ -176,4 +176,70 @@ mod tests {
             .expect("v2");
         assert_eq!(v2, 1);
     }
+
+    #[test]
+    fn pins_and_trash_lifecycle() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrations::run_migrations(&mut conn).expect("migrations");
+
+        upsert_text(&conn, "first", None).expect("ins 1");
+        upsert_text(&conn, "second", None).expect("ins 2");
+
+        let first_id: i64 = conn
+            .query_row(
+                "SELECT id FROM items WHERE text_content = 'first'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("id1");
+        let second_id: i64 = conn
+            .query_row(
+                "SELECT id FROM items WHERE text_content = 'second'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("id2");
+
+        assert!(queries::toggle_pin(&conn, first_id).expect("pin"));
+        let pinned = queries::list_items(&conn, "pinned", None, 15).expect("list pinned");
+        assert_eq!(pinned.items.len(), 1);
+        assert_eq!(pinned.items[0].id, first_id);
+
+        queries::trash_item(&conn, first_id).expect("trash");
+        let history = queries::list_items(&conn, "history", None, 15).expect("list history");
+        assert_eq!(history.items.len(), 1);
+        assert_eq!(history.items[0].id, second_id);
+        let pinned_after_trash = queries::list_items(&conn, "pinned", None, 15).expect("pinned");
+        assert_eq!(pinned_after_trash.items.len(), 0);
+
+        queries::restore_item(&conn, first_id).expect("restore");
+        assert_eq!(
+            queries::list_items(&conn, "history", None, 15)
+                .expect("restored")
+                .items
+                .len(),
+            2
+        );
+
+        let tmp = std::env::temp_dir().join("copse_test_del.png");
+        std::fs::write(&tmp, b"png").expect("write tmp");
+        conn.execute(
+            "UPDATE items SET image_path = ?1 WHERE id = ?2",
+            params![tmp.to_string_lossy().as_ref(), second_id],
+        )
+        .expect("set path");
+
+        queries::delete_permanently(&conn, second_id).expect("perm del");
+        assert!(!tmp.exists());
+
+        queries::trash_item(&conn, first_id).expect("trash 1");
+        assert_eq!(queries::empty_trash(&conn).expect("empty"), 1);
+        assert_eq!(
+            queries::list_items(&conn, "trash", None, 15)
+                .expect("trash empty")
+                .items
+                .len(),
+            0
+        );
+    }
 }

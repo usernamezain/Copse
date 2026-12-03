@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { TabBar } from '../components/ui';
 
 interface Cursor {
   last_used_at: number;
@@ -14,6 +15,8 @@ interface ClipboardItem {
   byte_size: number;
   source_app: string | null;
   pinned: boolean;
+  pin_order: number | null;
+  deleted_at: number | null;
   last_used_at: number;
 }
 
@@ -23,9 +26,12 @@ interface ListItemsResponse {
   total_count: number;
 }
 
+type PopupTab = 'history' | 'pinned';
+
 const PAGE_SIZE = 15;
 
 export function Popup() {
+  const [tab, setTab] = useState<PopupTab>('history');
   const [items, setItems] = useState<ClipboardItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [cursorStack, setCursorStack] = useState<(Cursor | null)[]>([null]);
@@ -34,36 +40,49 @@ export function Popup() {
 
   const pageIndex = cursorStack.length - 1;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const currentCursor = cursorStack[pageIndex] ?? null;
 
-  const loadPage = useCallback(async (cursor: Cursor | null) => {
+  const loadPage = useCallback(async (targetTab: PopupTab, cursor: Cursor | null) => {
     try {
       const res = await invoke<ListItemsResponse>('list_items', {
-        tab: 'history',
+        tab: targetTab,
         cursor,
         limit: PAGE_SIZE,
       });
       setItems(res.items);
       setNextCursor(res.next_cursor);
       setTotalCount(res.total_count);
-      setSelectedIndex(0);
+      setSelectedIndex((i) => Math.min(i, Math.max(0, res.items.length - 1)));
     } catch {
       // Ignore errors in preview
     }
   }, []);
 
+  const switchTab = useCallback(
+    (nextTab: PopupTab) => {
+      setTab(nextTab);
+      setCursorStack([null]);
+      setSelectedIndex(0);
+      void loadPage(nextTab, null);
+    },
+    [loadPage],
+  );
+
   useEffect(() => {
     document.body.setAttribute('data-acrylic', 'true');
     void (async () => {
-      await loadPage(null);
+      await loadPage('history', null);
     })();
 
     const unlisten = listen('popup-opened', () => {
+      setTab('history');
       setCursorStack([null]);
-      loadPage(null);
+      setSelectedIndex(0);
+      void loadPage('history', null);
     });
 
     return () => {
-      unlisten.then((fn) => fn());
+      void unlisten.then((fn) => fn());
     };
   }, [loadPage]);
 
@@ -82,7 +101,10 @@ export function Popup() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        switchTab(tab === 'history' ? 'pinned' : 'history');
+      } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedIndex((i) => Math.min(items.length - 1, i + 1));
       } else if (e.key === 'ArrowUp') {
@@ -92,7 +114,8 @@ export function Popup() {
         if (nextCursor) {
           e.preventDefault();
           setCursorStack((s) => [...s, nextCursor]);
-          loadPage(nextCursor);
+          setSelectedIndex(0);
+          void loadPage(tab, nextCursor);
         }
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         if (pageIndex > 0) {
@@ -100,11 +123,22 @@ export function Popup() {
           const prevStack = cursorStack.slice(0, -1);
           const prevCursor = prevStack[prevStack.length - 1] ?? null;
           setCursorStack(prevStack);
-          loadPage(prevCursor);
+          setSelectedIndex(0);
+          void loadPage(tab, prevCursor);
         }
+      } else if (e.key === 'p' || e.key === 'P') {
+        const item = items[selectedIndex];
+        if (!item) return;
+        e.preventDefault();
+        void invoke('toggle_pin', { id: item.id }).then(() => loadPage(tab, currentCursor));
+      } else if (e.key === 'Delete') {
+        const item = items[selectedIndex];
+        if (!item) return;
+        e.preventDefault();
+        void invoke('trash_item', { id: item.id }).then(() => loadPage(tab, currentCursor));
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        pasteSelected(e.shiftKey);
+        void pasteSelected(e.shiftKey);
       } else if (e.key === 'Escape') {
         e.preventDefault();
         invoke('hide_popup').catch(() => {});
@@ -113,7 +147,18 @@ export function Popup() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [items.length, nextCursor, pageIndex, cursorStack, loadPage, pasteSelected]);
+  }, [
+    tab,
+    items,
+    selectedIndex,
+    nextCursor,
+    pageIndex,
+    cursorStack,
+    currentCursor,
+    loadPage,
+    switchTab,
+    pasteSelected,
+  ]);
 
   return (
     <div
@@ -131,10 +176,18 @@ export function Popup() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '4px 6px',
+          padding: '2px 4px',
+          gap: 8,
         }}
       >
-        <h1 style={{ fontSize: '1.15rem' }}>Copse</h1>
+        <TabBar
+          active={tab}
+          onChange={switchTab}
+          tabs={[
+            { label: 'History', value: 'history' },
+            { label: 'Pinned', value: 'pinned' },
+          ]}
+        />
         <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
           {pageIndex + 1} / {totalPages}
         </span>
@@ -158,7 +211,7 @@ export function Popup() {
               fontSize: '0.9rem',
             }}
           >
-            No clipboard items yet. Copy something to begin.
+            {tab === 'pinned' ? 'No pinned items yet. Press P to pin.' : 'No clipboard items yet.'}
           </div>
         ) : (
           items.map((item, idx) => {
@@ -208,7 +261,10 @@ export function Popup() {
                     color: 'var(--text-sub)',
                   }}
                 >
-                  <span>{item.source_app ?? 'Unknown'}</span>
+                  <span>
+                    {item.pinned ? 'Pinned · ' : ''}
+                    {item.source_app ?? 'Unknown'}
+                  </span>
                   <span>{text.length} chars</span>
                 </div>
               </button>
@@ -221,13 +277,13 @@ export function Popup() {
         style={{
           display: 'flex',
           justifyContent: 'space-between',
-          fontSize: '0.75rem',
+          fontSize: '0.74rem',
           color: 'var(--text-sub)',
-          padding: '2px 6px',
+          padding: '2px 4px',
         }}
       >
-        <span>Enter: Paste · Shift+Enter: Plain</span>
-        <span>Esc: Close</span>
+        <span>Enter: Paste · P: Pin · Del: Trash</span>
+        <span>Tab: Switch · Esc: Close</span>
       </footer>
     </div>
   );

@@ -53,3 +53,40 @@ pub fn hide_popup(app: AppHandle) {
         let _ = popup.hide();
     }
 }
+
+#[tauri::command]
+pub fn toggle_pin(db: State<'_, DbWriter>, id: i64) -> Result<bool, String> {
+    let conn = db.open_readonly()?;
+    queries::toggle_pin(&conn, id).map_err(|e| format!("Failed to toggle pin: {e}"))
+}
+
+#[tauri::command]
+pub fn reorder_pin(db: State<'_, DbWriter>, id: i64, new_order: i64) -> Result<(), String> {
+    let conn = db.open_readonly()?;
+    queries::reorder_pin(&conn, id, new_order).map_err(|e| format!("Failed to reorder pin: {e}"))
+}
+
+#[tauri::command]
+pub fn trash_item(db: State<'_, DbWriter>, id: i64) -> Result<(), String> {
+    let conn = db.open_readonly()?;
+    queries::trash_item(&conn, id).map_err(|e| format!("Failed to trash item: {e}"))
+}
+
+#[tauri::command]
+pub fn restore_item(db: State<'_, DbWriter>, id: i64) -> Result<(), String> {
+    let conn = db.open_readonly()?;
+    queries::restore_item(&conn, id).map_err(|e| format!("Failed to restore item: {e}"))
+}
+
+#[tauri::command]
+pub fn delete_permanently(db: State<'_, DbWriter>, id: i64) -> Result<(), String> {
+    let conn = db.open_readonly()?;
+    queries::delete_permanently(&conn, id)
+        .map_err(|e| format!("Failed to delete item permanently: {e}"))
+}
+
+#[tauri::command]
+pub fn empty_trash(db: State<'_, DbWriter>) -> Result<usize, String> {
+    let conn = db.open_readonly()?;
+    queries::empty_trash(&conn).map_err(|e| format!("Failed to empty trash: {e}"))
+}
