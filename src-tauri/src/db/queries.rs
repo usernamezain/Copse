@@ -45,7 +45,7 @@ fn now_epoch_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn map_item(r: &rusqlite::Row<'_>) -> Result<ClipboardItem, rusqlite::Error> {
+pub(crate) fn map_item(r: &rusqlite::Row<'_>) -> Result<ClipboardItem, rusqlite::Error> {
     let kind: String = r.get(1)?;
     let files_json: Option<String> = r.get(4)?;
     let files_missing = if kind == "files" {

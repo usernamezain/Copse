@@ -30,6 +30,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::set_acrylic,
             commands::list_items,
+            commands::search,
             commands::paste_item,
             commands::hide_popup,
             commands::toggle_pin,

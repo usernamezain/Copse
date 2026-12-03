@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { TabBar } from '../components/ui';
@@ -34,64 +34,122 @@ interface ListItemsResponse {
 }
 
 type PopupTab = 'history' | 'pinned';
+type KindFilter = '' | 'text' | 'html' | 'image' | 'files';
 
 const PAGE_SIZE = 15;
 
+function highlightText(text: string, query: string) {
+  const q = query.trim();
+  if (!q) return text;
+  const lower = text.toLowerCase();
+  const qLower = q.toLowerCase();
+  const idx = lower.indexOf(qLower);
+  if (idx === -1) return text;
+  const before = text.slice(0, idx);
+  const match = text.slice(idx, idx + q.length);
+  const after = text.slice(idx + q.length);
+  return (
+    <>
+      {before}
+      <mark
+        style={{
+          background: 'var(--sage)',
+          color: 'var(--ink)',
+          borderRadius: 4,
+          padding: '0 2px',
+        }}
+      >
+        {match}
+      </mark>
+      {after}
+    </>
+  );
+}
+
 export function Popup() {
   const [tab, setTab] = useState<PopupTab>('history');
+  const [query, setQuery] = useState('');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('');
   const [items, setItems] = useState<ClipboardItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [cursorStack, setCursorStack] = useState<(Cursor | null)[]>([null]);
   const [nextCursor, setNextCursor] = useState<Cursor | null>(null);
   const [totalCount, setTotalCount] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const pageIndex = cursorStack.length - 1;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const currentCursor = cursorStack[pageIndex] ?? null;
 
-  const loadPage = useCallback(async (targetTab: PopupTab, cursor: Cursor | null) => {
-    try {
-      const res = await invoke<ListItemsResponse>('list_items', {
-        tab: targetTab,
-        cursor,
-        limit: PAGE_SIZE,
-      });
-      setItems(res.items);
-      setNextCursor(res.next_cursor);
-      setTotalCount(res.total_count);
-      setSelectedIndex((i) => Math.min(i, Math.max(0, res.items.length - 1)));
-    } catch {
-      // Ignore errors in preview
-    }
-  }, []);
+  const loadPage = useCallback(
+    async (
+      targetTab: PopupTab,
+      searchQuery: string,
+      kind: KindFilter,
+      cursor: Cursor | null,
+    ) => {
+      try {
+        const useSearch = searchQuery.trim().length > 0 || kind !== '';
+        const res = useSearch
+          ? await invoke<ListItemsResponse>('search', {
+              query: searchQuery,
+              filters: {
+                kind: kind || null,
+                pinned: targetTab === 'pinned' ? true : null,
+                include_trash: false,
+              },
+              cursor,
+              limit: PAGE_SIZE,
+            })
+          : await invoke<ListItemsResponse>('list_items', {
+              tab: targetTab,
+              cursor,
+              limit: PAGE_SIZE,
+            });
+        setItems(res.items);
+        setNextCursor(res.next_cursor);
+        setTotalCount(res.total_count);
+        setSelectedIndex((i) => Math.min(i, Math.max(0, res.items.length - 1)));
+      } catch {
+        // Ignore errors in preview
+      }
+    },
+    [],
+  );
 
   const switchTab = useCallback(
     (nextTab: PopupTab) => {
       setTab(nextTab);
       setCursorStack([null]);
       setSelectedIndex(0);
-      void loadPage(nextTab, null);
+      void loadPage(nextTab, query, kindFilter, null);
     },
-    [loadPage],
+    [loadPage, query, kindFilter],
   );
 
   useEffect(() => {
     document.body.setAttribute('data-acrylic', 'true');
-    void (async () => {
-      await loadPage('history', null);
-    })();
-
     const unlisten = listen('popup-opened', () => {
       setTab('history');
+      setQuery('');
+      setKindFilter('');
       setCursorStack([null]);
       setSelectedIndex(0);
-      void loadPage('history', null);
+      searchInputRef.current?.focus();
     });
 
     return () => {
       void unlisten.then((fn) => fn());
     };
-  }, [loadPage]);
+  }, []);
+
+  // Debounced search (100ms) & initial load
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadPage(tab, query, kindFilter, null);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [tab, query, kindFilter, loadPage]);
 
   const pasteSelected = useCallback(
     async (plainText: boolean) => {
@@ -117,38 +175,53 @@ export function Popup() {
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      } else if (e.key === 'PageDown') {
         if (nextCursor) {
           e.preventDefault();
           setCursorStack((s) => [...s, nextCursor]);
           setSelectedIndex(0);
-          void loadPage(tab, nextCursor);
+          void loadPage(tab, query, kindFilter, nextCursor);
         }
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      } else if (e.key === 'PageUp') {
         if (pageIndex > 0) {
           e.preventDefault();
           const prevStack = cursorStack.slice(0, -1);
           const prevCursor = prevStack[prevStack.length - 1] ?? null;
           setCursorStack(prevStack);
           setSelectedIndex(0);
-          void loadPage(tab, prevCursor);
+          void loadPage(tab, query, kindFilter, prevCursor);
         }
-      } else if (e.key === 'p' || e.key === 'P') {
+      } else if (
+        (e.key === 'p' || e.key === 'P') &&
+        document.activeElement !== searchInputRef.current
+      ) {
         const item = items[selectedIndex];
         if (!item) return;
         e.preventDefault();
-        void invoke('toggle_pin', { id: item.id }).then(() => loadPage(tab, currentCursor));
-      } else if (e.key === 'Delete') {
+        void invoke('toggle_pin', { id: item.id }).then(() =>
+          loadPage(tab, query, kindFilter, currentCursor),
+        );
+      } else if (
+        e.key === 'Delete' &&
+        document.activeElement !== searchInputRef.current
+      ) {
         const item = items[selectedIndex];
         if (!item) return;
         e.preventDefault();
-        void invoke('trash_item', { id: item.id }).then(() => loadPage(tab, currentCursor));
+        void invoke('trash_item', { id: item.id }).then(() =>
+          loadPage(tab, query, kindFilter, currentCursor),
+        );
       } else if (e.key === 'Enter') {
         e.preventDefault();
         void pasteSelected(e.shiftKey);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        invoke('hide_popup').catch(() => {});
+        if (query) {
+          setQuery('');
+          setCursorStack([null]);
+        } else {
+          invoke('hide_popup').catch(() => {});
+        }
       }
     };
 
@@ -156,6 +229,8 @@ export function Popup() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     tab,
+    query,
+    kindFilter,
     items,
     selectedIndex,
     nextCursor,
@@ -174,7 +249,7 @@ export function Popup() {
         display: 'flex',
         flexDirection: 'column',
         padding: 14,
-        gap: 10,
+        gap: 8,
         overflow: 'hidden',
       }}
     >
@@ -200,6 +275,46 @@ export function Popup() {
         </span>
       </header>
 
+      <input
+        ref={searchInputRef}
+        type="search"
+        className="copse-input"
+        placeholder="Search clipboard history..."
+        aria-label="Search clipboard history"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setCursorStack([null]);
+        }}
+        style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+      />
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {(
+          [
+            ['', 'All'],
+            ['text', 'Text'],
+            ['html', 'Rich'],
+            ['image', 'Image'],
+            ['files', 'Files'],
+          ] as [KindFilter, string][]
+        ).map(([val, label]) => (
+          <button
+            key={label}
+            type="button"
+            className="copse-chip"
+            aria-pressed={kindFilter === val}
+            onClick={() => {
+              setKindFilter(val);
+              setCursorStack([null]);
+            }}
+            style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div
         style={{
           flex: 1,
@@ -218,7 +333,11 @@ export function Popup() {
               fontSize: '0.9rem',
             }}
           >
-            {tab === 'pinned' ? 'No pinned items yet. Press P to pin.' : 'No clipboard items yet.'}
+            {query
+              ? 'No matching items found.'
+              : tab === 'pinned'
+                ? 'No pinned items yet. Press P to pin.'
+                : 'No clipboard items yet.'}
           </div>
         ) : (
           items.map((item, idx) => {
@@ -278,7 +397,7 @@ export function Popup() {
                       wordBreak: 'break-word',
                     }}
                   >
-                    {text}
+                    {highlightText(text, query)}
                   </div>
                 )}
                 <div
@@ -320,8 +439,8 @@ export function Popup() {
           padding: '2px 4px',
         }}
       >
-        <span>Enter: Paste · P: Pin · Del: Trash</span>
-        <span>Tab: Switch · Esc: Close</span>
+        <span>Enter: Paste · PgUp/Dn: Page</span>
+        <span>Tab: Switch · Esc: Clear/Close</span>
       </footer>
     </div>
   );

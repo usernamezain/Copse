@@ -4,6 +4,7 @@ use crate::clipboard::writers;
 use crate::db::DbWriter;
 use crate::db::queries::{self, Cursor, ListItemsResponse};
 use crate::paste;
+use crate::search::{self, SearchFilters};
 
 #[tauri::command]
 pub fn set_acrylic(window: WebviewWindow, enabled: bool) -> Result<(), String> {
@@ -20,6 +21,25 @@ pub fn list_items(
     let conn = db.open_readonly()?;
     queries::list_items(&conn, &tab, cursor, limit.unwrap_or(15))
         .map_err(|e| format!("Failed to list items: {e}"))
+}
+
+#[tauri::command]
+pub fn search(
+    db: State<'_, DbWriter>,
+    query: String,
+    filters: Option<SearchFilters>,
+    cursor: Option<Cursor>,
+    limit: Option<usize>,
+) -> Result<ListItemsResponse, String> {
+    let conn = db.open_readonly()?;
+    search::search_items(
+        &conn,
+        &query,
+        &filters.unwrap_or_default(),
+        cursor,
+        limit.unwrap_or(15),
+    )
+    .map_err(|e| format!("Failed to search items: {e}"))
 }
 
 #[tauri::command]
