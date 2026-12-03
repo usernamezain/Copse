@@ -42,23 +42,24 @@ pub mod win32 {
 
         let can_include_fmt =
             unsafe { RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")) };
-        if can_include_fmt != 0 && unsafe { IsClipboardFormatAvailable(can_include_fmt) }.is_ok() {
-            if let Ok(handle) = unsafe { GetClipboardData(can_include_fmt) } {
-                let hglobal = HGLOBAL(handle.0);
-                let ptr = unsafe { GlobalLock(hglobal) };
-                if !ptr.is_null() {
-                    let size = unsafe { GlobalSize(hglobal) };
-                    let val = if size >= 4 {
-                        unsafe { *(ptr as *const u32) }
-                    } else if size >= 1 {
-                        unsafe { *(ptr as *const u8) as u32 }
-                    } else {
-                        1
-                    };
-                    let _ = unsafe { GlobalUnlock(hglobal) };
-                    if val == 0 {
-                        return true;
-                    }
+        if can_include_fmt != 0
+            && unsafe { IsClipboardFormatAvailable(can_include_fmt) }.is_ok()
+            && let Ok(handle) = unsafe { GetClipboardData(can_include_fmt) }
+        {
+            let hglobal = HGLOBAL(handle.0);
+            let ptr = unsafe { GlobalLock(hglobal) };
+            if !ptr.is_null() {
+                let size = unsafe { GlobalSize(hglobal) };
+                let val = if size >= 4 {
+                    unsafe { *(ptr as *const u32) }
+                } else if size >= 1 {
+                    unsafe { *(ptr as *const u8) as u32 }
+                } else {
+                    1
+                };
+                let _ = unsafe { GlobalUnlock(hglobal) };
+                if val == 0 {
+                    return true;
                 }
             }
         }
