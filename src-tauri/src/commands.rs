@@ -30,11 +30,21 @@ pub fn paste_item(
     _plain_text: bool,
 ) -> Result<(), String> {
     let conn = db.open_readonly()?;
-    let text = queries::get_item_text(&conn, id)
+    let payload = queries::get_item_for_paste(&conn, id)
         .map_err(|e| format!("Failed to read item: {e}"))?
         .ok_or_else(|| "Item not found".to_string())?;
 
-    writers::write_unicode_text(&text)?;
+    if payload.kind == "image" {
+        let path = payload
+            .image_path
+            .ok_or_else(|| "Image path missing".to_string())?;
+        writers::write_image_from_path(&path)?;
+    } else {
+        let text = payload
+            .text_content
+            .ok_or_else(|| "Text content missing".to_string())?;
+        writers::write_unicode_text(&text)?;
+    }
 
     if let Some(popup) = app.get_webview_window("popup") {
         let _ = popup.hide();

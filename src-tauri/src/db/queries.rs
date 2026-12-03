@@ -16,6 +16,10 @@ pub struct ClipboardItem {
     pub id: i64,
     pub kind: String,
     pub text_content: Option<String>,
+    pub image_path: Option<String>,
+    pub thumb_path: Option<String>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
     pub byte_size: i64,
     pub source_app: Option<String>,
     pub pinned: bool,
@@ -43,12 +47,16 @@ fn map_item(r: &rusqlite::Row<'_>) -> Result<ClipboardItem, rusqlite::Error> {
         id: r.get(0)?,
         kind: r.get(1)?,
         text_content: r.get(2)?,
-        byte_size: r.get(3)?,
-        source_app: r.get(4)?,
-        pinned: r.get::<_, i64>(5)? != 0,
-        pin_order: r.get(6)?,
-        deleted_at: r.get(7)?,
-        last_used_at: r.get(8)?,
+        image_path: r.get(3)?,
+        thumb_path: r.get(4)?,
+        width: r.get(5)?,
+        height: r.get(6)?,
+        byte_size: r.get(7)?,
+        source_app: r.get(8)?,
+        pinned: r.get::<_, i64>(9)? != 0,
+        pin_order: r.get(10)?,
+        deleted_at: r.get(11)?,
+        last_used_at: r.get(12)?,
     })
 }
 
@@ -83,7 +91,7 @@ pub fn list_items(
     match (tab, cursor) {
         ("pinned", Some(c)) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL AND pinned = 1
                    AND (COALESCE(pin_order, 0) > ?1 OR (COALESCE(pin_order, 0) = ?1 AND id > ?2))
@@ -97,7 +105,7 @@ pub fn list_items(
         }
         ("pinned", None) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL AND pinned = 1
                  ORDER BY COALESCE(pin_order, 0) ASC, id ASC
@@ -110,7 +118,7 @@ pub fn list_items(
         }
         ("trash", Some(c)) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NOT NULL
                    AND (deleted_at < ?1 OR (deleted_at = ?1 AND id < ?2))
@@ -124,7 +132,7 @@ pub fn list_items(
         }
         ("trash", None) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NOT NULL
                  ORDER BY deleted_at DESC, id DESC
@@ -137,7 +145,7 @@ pub fn list_items(
         }
         (_, Some(c)) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL
                    AND (last_used_at < ?1 OR (last_used_at = ?1 AND id < ?2))
@@ -151,7 +159,7 @@ pub fn list_items(
         }
         (_, None) => {
             let mut stmt = conn.prepare_cached(
-                "SELECT id, kind, text_content, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
+                "SELECT id, kind, text_content, image_path, thumb_path, width, height, byte_size, source_app, pinned, pin_order, deleted_at, last_used_at
                  FROM items
                  WHERE deleted_at IS NULL
                  ORDER BY last_used_at DESC, id DESC
@@ -189,11 +197,25 @@ pub fn list_items(
     })
 }
 
-pub fn get_item_text(conn: &Connection, id: i64) -> Result<Option<String>, rusqlite::Error> {
-    let mut stmt = conn.prepare_cached("SELECT text_content FROM items WHERE id = ?1")?;
+pub struct PastePayload {
+    pub kind: String,
+    pub text_content: Option<String>,
+    pub image_path: Option<String>,
+}
+
+pub fn get_item_for_paste(
+    conn: &Connection,
+    id: i64,
+) -> Result<Option<PastePayload>, rusqlite::Error> {
+    let mut stmt =
+        conn.prepare_cached("SELECT kind, text_content, image_path FROM items WHERE id = ?1")?;
     let mut rows = stmt.query(params![id])?;
     if let Some(row) = rows.next()? {
-        Ok(row.get(0)?)
+        Ok(Some(PastePayload {
+            kind: row.get(0)?,
+            text_content: row.get(1)?,
+            image_path: row.get(2)?,
+        }))
     } else {
         Ok(None)
     }

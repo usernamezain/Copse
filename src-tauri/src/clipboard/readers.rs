@@ -20,6 +20,13 @@ pub mod win32 {
     use windows::core::{PWSTR, w};
 
     const CF_UNICODETEXT_FMT: u32 = 13;
+    const CF_DIB_FMT: u32 = 8;
+    const CF_DIBV5_FMT: u32 = 17;
+
+    pub enum ClipboardImage {
+        Png(Vec<u8>),
+        Dib(Vec<u8>),
+    }
 
     pub fn open_clipboard_with_retry(hwnd: HWND) -> bool {
         for attempt in 0..5 {
@@ -129,6 +136,42 @@ pub mod win32 {
             .file_name()
             .and_then(|n| n.to_str())
             .map(|s| s.to_string())
+    }
+
+    pub fn read_image() -> Option<ClipboardImage> {
+        let png_fmt = unsafe { RegisterClipboardFormatW(w!("PNG")) };
+        if png_fmt != 0
+            && unsafe { IsClipboardFormatAvailable(png_fmt) }.is_ok()
+            && let Some(bytes) = read_hglobal_bytes(png_fmt)
+        {
+            return Some(ClipboardImage::Png(bytes));
+        }
+
+        for fmt in [CF_DIBV5_FMT, CF_DIB_FMT] {
+            if unsafe { IsClipboardFormatAvailable(fmt) }.is_ok()
+                && let Some(bytes) = read_hglobal_bytes(fmt)
+            {
+                return Some(ClipboardImage::Dib(bytes));
+            }
+        }
+        None
+    }
+
+    fn read_hglobal_bytes(fmt: u32) -> Option<Vec<u8>> {
+        let handle = unsafe { GetClipboardData(fmt) }.ok()?;
+        let hglobal = HGLOBAL(handle.0);
+        let size = unsafe { GlobalSize(hglobal) };
+        if size == 0 || size > crate::images::encode::MAX_IMAGE_BYTES {
+            return None;
+        }
+        let ptr = unsafe { GlobalLock(hglobal) } as *const u8;
+        if ptr.is_null() {
+            return None;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(ptr, size) };
+        let vec = slice.to_vec();
+        let _ = unsafe { GlobalUnlock(hglobal) };
+        Some(vec)
     }
 
     pub fn close_clipboard() {

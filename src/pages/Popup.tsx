@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { TabBar } from '../components/ui';
 
@@ -12,6 +12,10 @@ interface ClipboardItem {
   id: number;
   kind: string;
   text_content: string | null;
+  image_path: string | null;
+  thumb_path: string | null;
+  width: number | null;
+  height: number | null;
   byte_size: number;
   source_app: string | null;
   pinned: boolean;
@@ -240,19 +244,40 @@ export function Popup() {
                   gap: 4,
                 }}
               >
-                <div
-                  style={{
-                    fontSize: '0.88rem',
-                    lineHeight: 1.35,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 3,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {text}
-                </div>
+                {item.kind === 'image' && item.thumb_path ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <img
+                      src={convertFileSrc(item.thumb_path)}
+                      alt="Clipboard thumbnail"
+                      loading="lazy"
+                      style={{
+                        width: 56,
+                        height: 56,
+                        objectFit: 'cover',
+                        borderRadius: 'var(--radius-btn-sm)',
+                        border: '1px solid var(--border-control)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                      Image · {item.width ?? 0} × {item.height ?? 0}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      fontSize: '0.88rem',
+                      lineHeight: 1.35,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 3,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {text}
+                  </div>
+                )}
                 <div
                   style={{
                     display: 'flex',
@@ -265,7 +290,11 @@ export function Popup() {
                     {item.pinned ? 'Pinned · ' : ''}
                     {item.source_app ?? 'Unknown'}
                   </span>
-                  <span>{text.length} chars</span>
+                  <span>
+                    {item.kind === 'image'
+                      ? `${Math.max(1, Math.round(item.byte_size / 1024))} KB`
+                      : `${text.length} chars`}
+                  </span>
                 </div>
               </button>
             );

@@ -16,6 +16,10 @@ pub enum DbCommand {
         text: String,
         source_app: Option<String>,
     },
+    UpsertImage {
+        saved: crate::images::SavedImage,
+        source_app: Option<String>,
+    },
 }
 
 #[derive(Clone)]
@@ -68,6 +72,33 @@ pub fn upsert_text(
     Ok(())
 }
 
+pub fn upsert_image(
+    conn: &Connection,
+    saved: &crate::images::SavedImage,
+    source_app: Option<&str>,
+) -> Result<(), rusqlite::Error> {
+    let now = now_epoch_ms();
+    let mut stmt = conn.prepare_cached(
+        "INSERT INTO items (kind, hash, image_path, thumb_path, width, height, byte_size, source_app, created_at, last_used_at, use_count)
+         VALUES ('image', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 1)
+         ON CONFLICT(hash) DO UPDATE SET
+           deleted_at = NULL,
+           last_used_at = excluded.last_used_at,
+           use_count = items.use_count + 1",
+    )?;
+    stmt.execute(params![
+        saved.hash.as_slice(),
+        saved.image_path,
+        saved.thumb_path,
+        saved.width,
+        saved.height,
+        saved.byte_size,
+        source_app,
+        now
+    ])?;
+    Ok(())
+}
+
 impl DbWriter {
     pub fn start(db_path: PathBuf) -> Result<Self, String> {
         if let Some(parent) = db_path.parent() {
@@ -86,6 +117,9 @@ impl DbWriter {
                         DbCommand::UpsertText { text, source_app } => {
                             let _ = upsert_text(&conn, &text, source_app.as_deref());
                         }
+                        DbCommand::UpsertImage { saved, source_app } => {
+                            let _ = upsert_image(&conn, &saved, source_app.as_deref());
+                        }
                     }
                 }
             })
@@ -100,6 +134,10 @@ impl DbWriter {
 
     pub fn upsert_text(&self, text: String, source_app: Option<String>) {
         let _ = self.tx.send(DbCommand::UpsertText { text, source_app });
+    }
+
+    pub fn upsert_image(&self, saved: crate::images::SavedImage, source_app: Option<String>) {
+        let _ = self.tx.send(DbCommand::UpsertImage { saved, source_app });
     }
 }
 
