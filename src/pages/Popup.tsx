@@ -36,7 +36,7 @@ interface ListItemsResponse {
 type PopupTab = 'history' | 'pinned';
 type KindFilter = '' | 'text' | 'html' | 'image' | 'files';
 
-const PAGE_SIZE = 15;
+const DEFAULT_PAGE_SIZE = 15;
 
 function highlightText(text: string, query: string) {
   const q = query.trim();
@@ -75,10 +75,11 @@ export function Popup() {
   const [cursorStack, setCursorStack] = useState<(Cursor | null)[]>([null]);
   const [nextCursor, setNextCursor] = useState<Cursor | null>(null);
   const [totalCount, setTotalCount] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const pageIndex = cursorStack.length - 1;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const currentCursor = cursorStack[pageIndex] ?? null;
 
   const loadPage = useCallback(
@@ -87,6 +88,7 @@ export function Popup() {
       searchQuery: string,
       kind: KindFilter,
       cursor: Cursor | null,
+      limit: number,
     ) => {
       try {
         const useSearch = searchQuery.trim().length > 0 || kind !== '';
@@ -99,12 +101,12 @@ export function Popup() {
                 include_trash: false,
               },
               cursor,
-              limit: PAGE_SIZE,
+              limit,
             })
           : await invoke<ListItemsResponse>('list_items', {
               tab: targetTab,
               cursor,
-              limit: PAGE_SIZE,
+              limit,
             });
         setItems(res.items);
         setNextCursor(res.next_cursor);
@@ -122,14 +124,30 @@ export function Popup() {
       setTab(nextTab);
       setCursorStack([null]);
       setSelectedIndex(0);
-      void loadPage(nextTab, query, kindFilter, null);
+      void loadPage(nextTab, query, kindFilter, null, pageSize);
     },
-    [loadPage, query, kindFilter],
+    [loadPage, query, kindFilter, pageSize],
   );
 
   useEffect(() => {
-    document.body.setAttribute('data-acrylic', 'true');
-    const unlisten = listen('popup-opened', () => {
+    const applySettings = (s: Record<string, unknown>) => {
+      const theme = s['appearance.theme'] === 'dark' ? 'dark' : 'light';
+      const acrylic = s['appearance.acrylic'] !== false;
+      const perPage = Number(s['popup.itemsPerPage'] ?? 15);
+      document.documentElement.setAttribute('data-theme', theme);
+      document.body.setAttribute('data-acrylic', acrylic ? 'true' : 'false');
+      if (Number.isFinite(perPage) && perPage >= 5 && perPage <= 50) {
+        setPageSize(perPage);
+      }
+    };
+
+    void invoke<Record<string, unknown>>('get_settings')
+      .then(applySettings)
+      .catch(() => {
+        document.body.setAttribute('data-acrylic', 'true');
+      });
+
+    const unlistenOpen = listen('popup-opened', () => {
       setTab('history');
       setQuery('');
       setKindFilter('');
@@ -138,18 +156,23 @@ export function Popup() {
       searchInputRef.current?.focus();
     });
 
+    const unlistenSettings = listen<Record<string, unknown>>('settings-changed', (ev) => {
+      applySettings(ev.payload);
+    });
+
     return () => {
-      void unlisten.then((fn) => fn());
+      void unlistenOpen.then((fn) => fn());
+      void unlistenSettings.then((fn) => fn());
     };
   }, []);
 
   // Debounced search (100ms) & initial load
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadPage(tab, query, kindFilter, null);
+      void loadPage(tab, query, kindFilter, null, pageSize);
     }, 100);
     return () => clearTimeout(timer);
-  }, [tab, query, kindFilter, loadPage]);
+  }, [tab, query, kindFilter, pageSize, loadPage]);
 
   const pasteSelected = useCallback(
     async (plainText: boolean) => {
@@ -180,7 +203,7 @@ export function Popup() {
           e.preventDefault();
           setCursorStack((s) => [...s, nextCursor]);
           setSelectedIndex(0);
-          void loadPage(tab, query, kindFilter, nextCursor);
+          void loadPage(tab, query, kindFilter, nextCursor, pageSize);
         }
       } else if (e.key === 'PageUp') {
         if (pageIndex > 0) {
@@ -189,7 +212,7 @@ export function Popup() {
           const prevCursor = prevStack[prevStack.length - 1] ?? null;
           setCursorStack(prevStack);
           setSelectedIndex(0);
-          void loadPage(tab, query, kindFilter, prevCursor);
+          void loadPage(tab, query, kindFilter, prevCursor, pageSize);
         }
       } else if (
         (e.key === 'p' || e.key === 'P') &&
@@ -199,7 +222,7 @@ export function Popup() {
         if (!item) return;
         e.preventDefault();
         void invoke('toggle_pin', { id: item.id }).then(() =>
-          loadPage(tab, query, kindFilter, currentCursor),
+          loadPage(tab, query, kindFilter, currentCursor, pageSize),
         );
       } else if (
         e.key === 'Delete' &&
@@ -209,7 +232,7 @@ export function Popup() {
         if (!item) return;
         e.preventDefault();
         void invoke('trash_item', { id: item.id }).then(() =>
-          loadPage(tab, query, kindFilter, currentCursor),
+          loadPage(tab, query, kindFilter, currentCursor, pageSize),
         );
       } else if (e.key === 'Enter') {
         e.preventDefault();
@@ -237,6 +260,7 @@ export function Popup() {
     pageIndex,
     cursorStack,
     currentCursor,
+    pageSize,
     loadPage,
     switchTab,
     pasteSelected,
@@ -270,9 +294,19 @@ export function Popup() {
             { label: 'Pinned', value: 'pinned' },
           ]}
         />
-        <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-          {pageIndex + 1} / {totalPages}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            {pageIndex + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            className="copse-chip"
+            onClick={() => void invoke('open_main_window')}
+            style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+          >
+            Main
+          </button>
+        </div>
       </header>
 
       <input

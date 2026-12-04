@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { GlassCard, LivePill } from './components/ui';
+import { MainWindow } from './pages/MainWindow';
 import { Popup } from './pages/Popup';
 
 const DesignPreview = import.meta.env.DEV
@@ -24,17 +24,7 @@ export function App() {
     );
   }
 
-  return (
-    <main style={{ maxWidth: 640, margin: '48px auto', padding: '0 24px' }}>
-      <GlassCard>
-        <h1 style={{ fontSize: '1.9rem', marginBottom: 8 }}>Copse</h1>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 18 }}>
-          Phase 0 scaffold ready.
-        </p>
-        <LivePill label="Idle" />
-      </GlassCard>
-    </main>
-  );
+  return <MainWindow />;
 }
 
 export default App;

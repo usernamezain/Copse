@@ -12,15 +12,6 @@
   "app": {
     "windows": [
       {
-        "label": "main",
-        "title": "Copse",
-        "width": 960,
-        "height": 680,
-        "transparent": true,
-        "decorations": true,
-        "visible": true
-      },
-      {
         "label": "popup",
         "title": "Copse Popup",
         "width": 420,

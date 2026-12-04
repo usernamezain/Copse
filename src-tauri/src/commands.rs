@@ -1,14 +1,30 @@
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::clipboard::writers;
-use crate::db::DbWriter;
-use crate::db::queries::{self, Cursor, ListItemsResponse};
+use crate::db::{
+    self, DbWriter,
+    queries::{self, Cursor, ListItemsResponse, StorageStats},
+};
 use crate::paste;
 use crate::search::{self, SearchFilters};
+use crate::settings::{SettingDef, SettingsStore, settings_schema};
 
 #[tauri::command]
 pub fn set_acrylic(window: WebviewWindow, enabled: bool) -> Result<(), String> {
     crate::windows::apply_acrylic(&window, enabled)
+}
+
+#[tauri::command]
+pub fn open_main_window(app: AppHandle, settings: State<'_, SettingsStore>) -> Result<(), String> {
+    let acrylic = settings.get_bool("appearance.acrylic", true);
+    crate::windows::open_main_window(&app, acrylic)
 }
 
 #[tauri::command]
@@ -137,4 +153,150 @@ pub fn delete_permanently(db: State<'_, DbWriter>, id: i64) -> Result<(), String
 pub fn empty_trash(db: State<'_, DbWriter>) -> Result<usize, String> {
     let conn = db.open_readonly()?;
     queries::empty_trash(&conn).map_err(|e| format!("Failed to empty trash: {e}"))
+}
+
+#[tauri::command]
+pub fn get_settings_schema() -> Vec<SettingDef> {
+    settings_schema()
+}
+
+#[tauri::command]
+pub fn get_settings(settings: State<'_, SettingsStore>) -> HashMap<String, Value> {
+    settings.get_all()
+}
+
+fn apply_live_setting(
+    app: &AppHandle,
+    settings: &SettingsStore,
+    key: &str,
+    value: &Value,
+    old_value: Option<Value>,
+) -> Result<(), String> {
+    if key == "appearance.acrylic"
+        && let Some(enabled) = value.as_bool()
+    {
+        for label in ["main", "popup"] {
+            if let Some(win) = app.get_webview_window(label) {
+                let _ = crate::windows::apply_acrylic(&win, enabled);
+            }
+        }
+    }
+
+    if key == "hotkeys.togglePopup" || key == "hotkeys.openMain" {
+        let new_str = value
+            .as_str()
+            .ok_or_else(|| "Hotkey must be a string".to_string())?;
+        let new_sc: Shortcut = new_str
+            .parse()
+            .map_err(|_| format!("Invalid shortcut format: {new_str}"))?;
+
+        let other_key = if key == "hotkeys.togglePopup" {
+            "hotkeys.openMain"
+        } else {
+            "hotkeys.togglePopup"
+        };
+        if let Ok(other_sc) = settings.get_string(other_key, "").parse::<Shortcut>()
+            && other_sc == new_sc
+        {
+            return Err(format!("Shortcut {new_str} conflicts with {other_key}"));
+        }
+
+        if let Some(old_str) = old_value.and_then(|v| v.as_str().map(|s| s.to_string()))
+            && let Ok(old_sc) = old_str.parse::<Shortcut>()
+            && old_sc != new_sc
+        {
+            let _ = app.global_shortcut().unregister(old_sc);
+        }
+
+        app.global_shortcut()
+            .register(new_sc)
+            .map_err(|e| format!("Shortcut conflict or registration failed: {e}"))?;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_setting(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    key: String,
+    value: Value,
+) -> Result<HashMap<String, Value>, String> {
+    let old_value = settings.get_value(&key);
+    apply_live_setting(&app, &settings, &key, &value, old_value)?;
+    let updated = settings.set(&key, value)?;
+    let _ = app.emit("settings-changed", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn reset_setting(
+    app: AppHandle,
+    settings: State<'_, SettingsStore>,
+    key: String,
+) -> Result<HashMap<String, Value>, String> {
+    let old_value = settings.get_value(&key);
+    let def = settings_schema()
+        .into_iter()
+        .find(|d| d.key == key)
+        .ok_or_else(|| format!("Unknown setting: {key}"))?;
+    apply_live_setting(&app, &settings, &key, &def.default, old_value)?;
+    let updated = settings.reset(&key)?;
+    let _ = app.emit("settings-changed", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn get_storage_stats(db: State<'_, DbWriter>) -> Result<StorageStats, String> {
+    let conn = db.open_readonly()?;
+    let data_dir = db::app_data_dir()?;
+    queries::get_storage_stats(&conn, &data_dir).map_err(|e| format!("Failed to get stats: {e}"))
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    if !src.exists() {
+        return Ok(());
+    }
+    fs::create_dir_all(dst).map_err(|e| format!("Failed to create dir: {e}"))?;
+    for entry in fs::read_dir(src)
+        .map_err(|e| format!("Failed to read dir: {e}"))?
+        .flatten()
+    {
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            copy_dir_recursive(&p, &target)?;
+        } else {
+            fs::copy(&p, &target).map_err(|e| format!("Failed to copy file: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn export_backup(db: State<'_, DbWriter>) -> Result<String, String> {
+    let data_dir = db::app_data_dir()?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup_dir = data_dir.join("backups").join(format!("copse-backup-{ts}"));
+    fs::create_dir_all(&backup_dir).map_err(|e| format!("Failed to create backup dir: {e}"))?;
+
+    let conn = db.open_readonly()?;
+    let dest_db = backup_dir.join("copse.db");
+    conn.execute(
+        "VACUUM INTO ?1",
+        rusqlite::params![dest_db.to_string_lossy().as_ref()],
+    )
+    .map_err(|e| format!("Failed to export DB: {e}"))?;
+
+    let settings_src = data_dir.join("settings.json");
+    if settings_src.exists() {
+        let _ = fs::copy(settings_src, backup_dir.join("settings.json"));
+    }
+    copy_dir_recursive(&data_dir.join("images"), &backup_dir.join("images"))?;
+
+    Ok(backup_dir.to_string_lossy().into_owned())
 }

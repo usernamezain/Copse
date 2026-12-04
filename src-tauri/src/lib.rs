@@ -15,20 +15,20 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            let acrylic = app
+                .try_state::<settings::SettingsStore>()
+                .is_none_or(|s| s.get_bool("appearance.acrylic", true));
+            let _ = windows::open_main_window(app, acrylic);
         }))
         .invoke_handler(tauri::generate_handler![
             commands::set_acrylic,
+            commands::open_main_window,
             commands::list_items,
             commands::search,
             commands::paste_item,
@@ -39,34 +39,59 @@ pub fn run() {
             commands::restore_item,
             commands::delete_permanently,
             commands::empty_trash,
+            commands::get_settings_schema,
+            commands::get_settings,
+            commands::set_setting,
+            commands::reset_setting,
+            commands::get_storage_stats,
+            commands::export_backup,
         ])
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        let default_sc =
-                            Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyV);
-                        if shortcut == &default_sc
-                            && let Some(popup) = app.get_webview_window("popup")
-                        {
-                            if popup.is_visible().unwrap_or(false) {
-                                let _ = popup.hide();
-                            } else {
-                                paste::capture_foreground_window();
-                                let scale = popup.scale_factor().unwrap_or(1.0);
-                                let w = (420.0 * scale) as i32;
-                                let h = (560.0 * scale) as i32;
-                                paste::position_near_cursor(&popup, w, h);
-                                let _ = popup.show();
-                                let _ = popup.set_focus();
-                                let _ = popup.emit("popup-opened", ());
-                            }
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let Some(store) = app.try_state::<settings::SettingsStore>() else {
+                        return;
+                    };
+                    let toggle_sc = store
+                        .get_string("hotkeys.togglePopup", "Ctrl+Shift+V")
+                        .parse::<Shortcut>()
+                        .ok();
+                    let main_sc = store
+                        .get_string("hotkeys.openMain", "Ctrl+Shift+M")
+                        .parse::<Shortcut>()
+                        .ok();
+
+                    if toggle_sc.as_ref() == Some(shortcut)
+                        && let Some(popup) = app.get_webview_window("popup")
+                    {
+                        if popup.is_visible().unwrap_or(false) {
+                            let _ = popup.hide();
+                        } else {
+                            paste::capture_foreground_window();
+                            let scale = popup.scale_factor().unwrap_or(1.0);
+                            let w = (420.0 * scale) as i32;
+                            let h = (560.0 * scale) as i32;
+                            paste::position_near_cursor(&popup, w, h);
+                            let _ = popup.show();
+                            let _ = popup.set_focus();
+                            let _ = popup.emit("popup-opened", ());
                         }
+                    } else if main_sc.as_ref() == Some(shortcut) {
+                        let acrylic = store.get_bool("appearance.acrylic", true);
+                        let _ = windows::open_main_window(app, acrylic);
                     }
                 })
                 .build(),
         )
         .setup(|app| {
+            let data_dir = db::app_data_dir().map_err(std::io::Error::other)?;
+            let settings_store = settings::SettingsStore::load(data_dir.join("settings.json"));
+            let acrylic_enabled = settings_store.get_bool("appearance.acrylic", true);
+            app.manage(settings_store.clone());
+
             let open_item = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
@@ -76,11 +101,10 @@ pub fn run() {
                 .tooltip(APP_NAME)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
+                        let acrylic = app
+                            .try_state::<settings::SettingsStore>()
+                            .is_none_or(|s| s.get_bool("appearance.acrylic", true));
+                        let _ = windows::open_main_window(app, acrylic);
                     }
                     "quit" => {
                         app.exit(0);
@@ -94,11 +118,8 @@ pub fn run() {
 
             tray_builder.build(app)?;
 
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = windows::apply_acrylic(&window, true);
-            }
             if let Some(popup) = app.get_webview_window("popup") {
-                let _ = windows::apply_acrylic(&popup, true);
+                let _ = windows::apply_acrylic(&popup, acrylic_enabled);
                 let popup_clone = popup.clone();
                 popup.on_window_event(move |event| {
                     if let WindowEvent::Focused(false) = event {
@@ -107,12 +128,18 @@ pub fn run() {
                 });
             }
 
-            let default_sc = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyV);
-            let _ = app.global_shortcut().register(default_sc);
+            for key in ["hotkeys.togglePopup", "hotkeys.openMain"] {
+                let fallback = if key == "hotkeys.togglePopup" {
+                    "Ctrl+Shift+V"
+                } else {
+                    "Ctrl+Shift+M"
+                };
+                if let Ok(sc) = settings_store.get_string(key, fallback).parse::<Shortcut>() {
+                    let _ = app.global_shortcut().register(sc);
+                }
+            }
 
-            let db_path = db::app_data_dir()
-                .map_err(std::io::Error::other)?
-                .join("copse.db");
+            let db_path = data_dir.join("copse.db");
             let db_writer = db::DbWriter::start(db_path).map_err(std::io::Error::other)?;
             app.manage(db_writer.clone());
             clipboard::listener::start_listener(db_writer).map_err(std::io::Error::other)?;

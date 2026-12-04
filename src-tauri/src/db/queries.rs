@@ -345,3 +345,62 @@ pub fn empty_trash(conn: &Connection) -> Result<usize, rusqlite::Error> {
     }
     Ok(deleted)
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageStats {
+    pub db_bytes: u64,
+    pub images_bytes: u64,
+    pub total_items: i64,
+    pub trashed_items: i64,
+    pub pinned_items: i64,
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            total += dir_size(&p);
+        } else if let Ok(meta) = entry.metadata() {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+pub fn get_storage_stats(
+    conn: &Connection,
+    data_dir: &Path,
+) -> Result<StorageStats, rusqlite::Error> {
+    let total_items: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let trashed_items: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM items WHERE deleted_at IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let pinned_items: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL AND pinned = 1",
+        [],
+        |r| r.get(0),
+    )?;
+
+    let db_bytes = fs::metadata(data_dir.join("copse.db"))
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let images_bytes = dir_size(&data_dir.join("images"));
+
+    Ok(StorageStats {
+        db_bytes,
+        images_bytes,
+        total_items,
+        trashed_items,
+        pinned_items,
+    })
+}
