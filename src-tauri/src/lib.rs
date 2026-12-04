@@ -38,6 +38,10 @@ pub fn update_tray_paused(app: &tauri::AppHandle, paused: bool) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let acrylic = app
                 .try_state::<settings::SettingsStore>()
@@ -178,6 +182,11 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_secs(3));
                 windows::trim_idle_working_set();
             });
+
+            if settings_store.get_bool("general.startWithWindows", false) {
+                use tauri_plugin_autostart::ManagerExt;
+                let _ = app.autolaunch().enable();
+            }
 
             for key in ["hotkeys.togglePopup", "hotkeys.openMain"] {
                 let fallback = if key == "hotkeys.togglePopup" {

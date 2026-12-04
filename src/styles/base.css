@@ -57,3 +57,22 @@ body[data-hidden='true'] *::after {
   animation: none !important;
   transition: none !important;
 }
+
+/* Sleek glassmorphic scrollbar matching Copse tokens */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--divider);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--moss);
+}

@@ -173,6 +173,21 @@ fn apply_live_setting(
     value: &Value,
     old_value: Option<Value>,
 ) -> Result<(), String> {
+    if key == "general.startWithWindows"
+        && let Some(enabled) = value.as_bool()
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        if enabled {
+            app.autolaunch()
+                .enable()
+                .map_err(|e| format!("Failed to enable autostart: {e}"))?;
+        } else {
+            app.autolaunch()
+                .disable()
+                .map_err(|e| format!("Failed to disable autostart: {e}"))?;
+        }
+    }
+
     if key == "capture.paused"
         && let Some(paused) = value.as_bool()
     {
