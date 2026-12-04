@@ -404,3 +404,13 @@ pub fn get_storage_stats(
         pinned_items,
     })
 }
+
+pub fn clear_all_history(conn: &Connection, data_dir: &Path) -> Result<usize, rusqlite::Error> {
+    let deleted = conn.execute("DELETE FROM items", [])?;
+    let images_dir = data_dir.join("images");
+    if images_dir.exists() {
+        let _ = fs::remove_dir_all(&images_dir);
+    }
+    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
+    Ok(deleted)
+}

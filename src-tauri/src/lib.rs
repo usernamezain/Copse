@@ -17,6 +17,24 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+pub struct TrayState {
+    pub tray: tauri::tray::TrayIcon,
+    pub pause_item: MenuItem<tauri::Wry>,
+}
+
+pub fn update_tray_paused(app: &tauri::AppHandle, paused: bool) {
+    if let Some(state) = app.try_state::<TrayState>() {
+        let label = if paused {
+            "Resume Capture"
+        } else {
+            "Pause Capture"
+        };
+        let tip = if paused { "Copse (Paused)" } else { APP_NAME };
+        let _ = state.pause_item.set_text(label);
+        let _ = state.tray.set_tooltip(Some(tip));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -45,6 +63,7 @@ pub fn run() {
             commands::reset_setting,
             commands::get_storage_stats,
             commands::export_backup,
+            commands::clear_all_history,
         ])
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -92,19 +111,42 @@ pub fn run() {
             let acrylic_enabled = settings_store.get_bool("appearance.acrylic", true);
             app.manage(settings_store.clone());
 
+            let paused = settings_store.get_bool("capture.paused", false);
             let open_item = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+            let pause_item = MenuItem::with_id(
+                app,
+                "pause",
+                if paused {
+                    "Resume Capture"
+                } else {
+                    "Pause Capture"
+                },
+                true,
+                None::<&str>,
+            )?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&open_item, &pause_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip(APP_NAME)
+                .tooltip(if paused { "Copse (Paused)" } else { APP_NAME })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => {
                         let acrylic = app
                             .try_state::<settings::SettingsStore>()
                             .is_none_or(|s| s.get_bool("appearance.acrylic", true));
                         let _ = windows::open_main_window(app, acrylic);
+                    }
+                    "pause" => {
+                        if let Some(store) = app.try_state::<settings::SettingsStore>() {
+                            let next = !store.get_bool("capture.paused", false);
+                            if let Ok(updated) =
+                                store.set("capture.paused", serde_json::json!(next))
+                            {
+                                update_tray_paused(app, next);
+                                let _ = app.emit("settings-changed", &updated);
+                            }
+                        }
                     }
                     "quit" => {
                         app.exit(0);
@@ -116,7 +158,8 @@ pub fn run() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
 
-            tray_builder.build(app)?;
+            let tray = tray_builder.build(app)?;
+            app.manage(TrayState { tray, pause_item });
 
             if let Some(popup) = app.get_webview_window("popup") {
                 let _ = windows::apply_acrylic(&popup, acrylic_enabled);
@@ -142,7 +185,8 @@ pub fn run() {
             let db_path = data_dir.join("copse.db");
             let db_writer = db::DbWriter::start(db_path).map_err(std::io::Error::other)?;
             app.manage(db_writer.clone());
-            clipboard::listener::start_listener(db_writer).map_err(std::io::Error::other)?;
+            clipboard::listener::start_listener(db_writer, settings_store)
+                .map_err(std::io::Error::other)?;
 
             Ok(())
         })

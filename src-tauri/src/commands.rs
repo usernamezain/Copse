@@ -172,6 +172,12 @@ fn apply_live_setting(
     value: &Value,
     old_value: Option<Value>,
 ) -> Result<(), String> {
+    if key == "capture.paused"
+        && let Some(paused) = value.as_bool()
+    {
+        crate::update_tray_paused(app, paused);
+    }
+
     if key == "appearance.acrylic"
         && let Some(enabled) = value.as_bool()
     {
@@ -299,4 +305,12 @@ pub fn export_backup(db: State<'_, DbWriter>) -> Result<String, String> {
     copy_dir_recursive(&data_dir.join("images"), &backup_dir.join("images"))?;
 
     Ok(backup_dir.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn clear_all_history(db: State<'_, DbWriter>) -> Result<usize, String> {
+    let conn = db.open_readonly()?;
+    let data_dir = db::app_data_dir()?;
+    queries::clear_all_history(&conn, &data_dir)
+        .map_err(|e| format!("Failed to clear history: {e}"))
 }

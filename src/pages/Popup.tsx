@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { TabBar } from '../components/ui';
+import { maskSecretPreview } from '../utils/privacy';
 
 interface Cursor {
   last_used_at: number;
@@ -76,6 +77,8 @@ export function Popup() {
   const [nextCursor, setNextCursor] = useState<Cursor | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [maskSecrets, setMaskSecrets] = useState(false);
+  const [paused, setPaused] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const pageIndex = cursorStack.length - 1;
@@ -139,6 +142,8 @@ export function Popup() {
       if (Number.isFinite(perPage) && perPage >= 5 && perPage <= 50) {
         setPageSize(perPage);
       }
+      setMaskSecrets(s['privacy.maskSecrets'] === true);
+      setPaused(s['capture.paused'] === true);
     };
 
     void invoke<Record<string, unknown>>('get_settings')
@@ -306,6 +311,11 @@ export function Popup() {
           ]}
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {paused && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 600 }}>
+              Paused
+            </span>
+          )}
           <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             {pageIndex + 1} / {totalPages}
           </span>
@@ -446,7 +456,7 @@ export function Popup() {
                       wordBreak: 'break-word',
                     }}
                   >
-                    {highlightText(text, query)}
+                    {highlightText(maskSecretPreview(text, maskSecrets), query)}
                   </div>
                 )}
                 <div

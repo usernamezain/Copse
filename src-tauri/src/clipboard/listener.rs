@@ -3,7 +3,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub static LAST_OWN_SEQ: AtomicU32 = AtomicU32::new(0);
 
 #[cfg(target_os = "windows")]
-pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
+pub fn start_listener(
+    db: crate::db::DbWriter,
+    settings: crate::settings::SettingsStore,
+) -> Result<(), String> {
     use std::cell::RefCell;
     use std::thread;
 
@@ -21,6 +24,32 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
 
     thread_local! {
         static DB_WRITER: RefCell<Option<crate::db::DbWriter>> = const { RefCell::new(None) };
+        static SETTINGS: RefCell<Option<crate::settings::SettingsStore>> = const { RefCell::new(None) };
+    }
+
+    fn is_paused() -> bool {
+        SETTINGS.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .is_some_and(|s| s.get_bool("capture.paused", false))
+        })
+    }
+
+    fn is_ignored_app(app: Option<&str>) -> bool {
+        let Some(name) = app else {
+            return false;
+        };
+        SETTINGS.with(|cell| {
+            let guard = cell.borrow();
+            let Some(s) = guard.as_ref() else {
+                return false;
+            };
+            let list = s.get_string("capture.ignoredApps", "");
+            list.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .any(|ignored| ignored.eq_ignore_ascii_case(name))
+        })
     }
 
     unsafe extern "system" fn wnd_proc(
@@ -30,6 +59,11 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
         lparam: LPARAM,
     ) -> LRESULT {
         if msg == WM_CLIPBOARDUPDATE {
+            if is_paused() {
+                crate::logging::log_event("clipboard", "paused=true");
+                return LRESULT(0);
+            }
+
             let seq = unsafe { GetClipboardSequenceNumber() };
             if seq != 0 && seq == LAST_OWN_SEQ.load(Ordering::Relaxed) {
                 return LRESULT(0);
@@ -37,10 +71,12 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
 
             if win32::open_clipboard_with_retry(hwnd) {
                 let start = std::time::Instant::now();
-                if win32::should_exclude_from_history() {
+                let source_app = win32::source_app_name();
+                if is_ignored_app(source_app.as_deref()) {
+                    crate::logging::log_event("clipboard", "ignored_app=true");
+                } else if win32::should_exclude_from_history() {
                     crate::logging::log_event("clipboard", "excluded=true");
                 } else if let Some(paths) = win32::read_files() {
-                    let source_app = win32::source_app_name();
                     let count = paths.len();
                     DB_WRITER.with(|cell| {
                         if let Some(db) = cell.borrow().as_ref() {
@@ -53,7 +89,6 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
                         &format!("fmt=CF_HDROP count={count} dur_ms={elapsed_ms}"),
                     );
                 } else if let Some(text) = win32::read_unicode_text() {
-                    let source_app = win32::source_app_name();
                     let byte_len = text.len();
                     if let Some(html) = win32::read_html_format() {
                         let html_len = html.len();
@@ -80,7 +115,6 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
                         );
                     }
                 } else if let Some(img) = win32::read_image() {
-                    let source_app = win32::source_app_name();
                     if let Ok(data_dir) = crate::db::app_data_dir() {
                         let res = match img {
                             win32::ClipboardImage::Png(bytes) => {
@@ -132,6 +166,9 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
             DB_WRITER.with(|cell| {
                 *cell.borrow_mut() = Some(db);
             });
+            SETTINGS.with(|cell| {
+                *cell.borrow_mut() = Some(settings);
+            });
 
             let class_name = w!("CopseClipboardListener");
             let wc = WNDCLASSW {
@@ -173,6 +210,9 @@ pub fn start_listener(db: crate::db::DbWriter) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn start_listener(_db: crate::db::DbWriter) -> Result<(), String> {
+pub fn start_listener(
+    _db: crate::db::DbWriter,
+    _settings: crate::settings::SettingsStore,
+) -> Result<(), String> {
     Ok(())
 }

@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { BrandIntro } from '../components/BrandIntro';
 import { BrandLogo } from '../components/BrandLogo';
+import { maskSecretPreview } from '../utils/privacy';
 import {
   Button,
   CopyButton,
@@ -74,6 +75,7 @@ export function MainWindow() {
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
 
   const logoTargetRef = useRef<HTMLDivElement>(null);
@@ -320,7 +322,10 @@ export function MainWindow() {
                           >
                             {item.kind === 'image'
                               ? `Image (${item.width ?? 0} × ${item.height ?? 0})`
-                              : (item.text_content ?? '')}
+                              : maskSecretPreview(
+                                  item.text_content ?? '',
+                                  settings['privacy.maskSecrets'] === true,
+                                )}
                           </div>
                           <div style={{ fontSize: '0.76rem', color: 'var(--text-sub)' }}>
                             {item.kind.toUpperCase()} · {item.source_app ?? 'Unknown'} ·{' '}
@@ -516,6 +521,21 @@ export function MainWindow() {
               }
             >
               Export Backup
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                if (!confirmClearAll) {
+                  setConfirmClearAll(true);
+                  return;
+                }
+                void invoke('clear_all_history').then(() => {
+                  setConfirmClearAll(false);
+                  void loadStats();
+                });
+              }}
+            >
+              {confirmClearAll ? 'Confirm Clear All History' : 'Clear All History'}
             </Button>
             {backupMsg && (
               <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>{backupMsg}</span>
