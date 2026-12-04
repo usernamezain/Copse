@@ -114,35 +114,33 @@ pub fn start_listener(
                             &format!("fmt=CF_UNICODETEXT bytes={byte_len} dur_ms={elapsed_ms}"),
                         );
                     }
-                } else if let Some(img) = win32::read_image() {
-                    if let Ok(data_dir) = crate::db::app_data_dir() {
-                        let res = match img {
-                            win32::ClipboardImage::Png(bytes) => {
-                                crate::images::encode::save_raw_png(&data_dir, &bytes)
-                            }
-                            win32::ClipboardImage::Dib(bytes) => {
-                                crate::images::encode::dib_to_dynamic_image(&bytes).and_then(
-                                    |dyn_img| {
-                                        crate::images::encode::save_dynamic_image(
-                                            &data_dir, &dyn_img,
-                                        )
-                                    },
-                                )
-                            }
-                        };
-                        if let Ok(saved) = res {
-                            let bytes = saved.byte_size;
-                            DB_WRITER.with(|cell| {
-                                if let Some(db) = cell.borrow().as_ref() {
-                                    db.upsert_image(saved, source_app);
-                                }
-                            });
-                            let elapsed_ms = start.elapsed().as_millis();
-                            crate::logging::log_event(
-                                "clipboard",
-                                &format!("fmt=IMAGE bytes={bytes} dur_ms={elapsed_ms}"),
-                            );
+                } else if let Some(img) = win32::read_image()
+                    && let Ok(data_dir) = crate::db::app_data_dir()
+                {
+                    let res = match img {
+                        win32::ClipboardImage::Png(bytes) => {
+                            crate::images::encode::save_raw_png(&data_dir, &bytes)
                         }
+                        win32::ClipboardImage::Dib(bytes) => {
+                            crate::images::encode::dib_to_dynamic_image(&bytes).and_then(
+                                |dyn_img| {
+                                    crate::images::encode::save_dynamic_image(&data_dir, &dyn_img)
+                                },
+                            )
+                        }
+                    };
+                    if let Ok(saved) = res {
+                        let bytes = saved.byte_size;
+                        DB_WRITER.with(|cell| {
+                            if let Some(db) = cell.borrow().as_ref() {
+                                db.upsert_image(saved, source_app);
+                            }
+                        });
+                        let elapsed_ms = start.elapsed().as_millis();
+                        crate::logging::log_event(
+                            "clipboard",
+                            &format!("fmt=IMAGE bytes={bytes} dur_ms={elapsed_ms}"),
+                        );
                     }
                 }
                 win32::close_clipboard();
