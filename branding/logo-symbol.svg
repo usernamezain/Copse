@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect id="layer-back" x="18" y="14" width="68" height="82" rx="18" fill="#cfe0b8"/>
+  <rect id="layer-mid" x="30" y="26" width="68" height="82" rx="18" fill="#6f9a4a"/>
+  <rect id="layer-front" x="42" y="38" width="68" height="82" rx="18" fill="#2b4a1f"/>
+  <circle id="clasp-dot" cx="76" cy="64" r="11" fill="#eef0e6"/>
+</svg>

@@ -151,6 +151,30 @@ pub fn settings_schema() -> Vec<SettingDef> {
             description: "Base font size for clipboard previews.".into(),
         },
         SettingDef {
+            key: "appearance.introAnimation".into(),
+            kind: SettingKind::Select,
+            default: json!("once"),
+            min: None,
+            max: None,
+            options: Some(vec![
+                SelectOption {
+                    label: "Once per launch".into(),
+                    value: "once".into(),
+                },
+                SelectOption {
+                    label: "Every time".into(),
+                    value: "every".into(),
+                },
+                SelectOption {
+                    label: "Off".into(),
+                    value: "off".into(),
+                },
+            ]),
+            label: "Intro animation".into(),
+            category: "Appearance".into(),
+            description: "Play the Copse brand intro when opening the main window.".into(),
+        },
+        SettingDef {
             key: "capture.maxImageMb".into(),
             kind: SettingKind::Number,
             default: json!(25),

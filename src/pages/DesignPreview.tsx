@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { BrandIntro } from '../components/BrandIntro';
+import { BrandLogo } from '../components/BrandLogo';
+import * as Icons from '../components/icons';
 import {
   Button,
   Chip,
@@ -28,6 +31,8 @@ export function DesignPreview() {
   const [selectVal, setSelectVal] = useState('substring');
   const [inputVal, setInputVal] = useState('');
   const [areaVal, setAreaVal] = useState('');
+  const [replayIntro, setReplayIntro] = useState(false);
+  const logoRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -57,12 +62,17 @@ export function DesignPreview() {
         }}
       >
         <div>
-          <h1 style={{ fontSize: '2.1rem' }}>Copse Design Foundation</h1>
+          <div ref={logoRef} style={{ opacity: replayIntro ? 0 : 1 }}>
+            <BrandLogo height={42} />
+          </div>
           <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>
-            Dev-only preview of tokens, core components, and derived controls.
+            Dev-only preview of tokens, core components, icons, and brand intro.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <Button variant="secondary" onClick={() => setReplayIntro(true)}>
+            Replay Intro
+          </Button>
           <Toggle label="Windows Acrylic" checked={acrylic} onChange={setAcrylic} />
           <Segmented
             ariaLabel="Theme"
@@ -172,7 +182,34 @@ export function DesignPreview() {
             </ListRow>
           </div>
         </GlassCard>
+
+        <GlassCard>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <StepBadge step={3} />
+            Animated Icons (24px grid, 1.75px stroke)
+          </h2>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            {Object.entries(Icons).map(([name, IconComp]) => (
+              <button
+                key={name}
+                type="button"
+                className="copse-chip"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 12px',
+                }}
+              >
+                <IconComp size={18} />
+                <span style={{ fontSize: '0.78rem' }}>{name.replace('Icon', '')}</span>
+              </button>
+            ))}
+          </div>
+        </GlassCard>
       </div>
+
+      {replayIntro && <BrandIntro targetRef={logoRef} onDone={() => setReplayIntro(false)} />}
 
       <div style={{ position: 'fixed', left: '50%', bottom: 20, transform: 'translateX(-50%)' }}>
         <Dock>

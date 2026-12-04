@@ -1,0 +1,62 @@
+.copse-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  transition: transform 0.3s var(--ease-pop);
+}
+
+.copse-icon-pin,
+.copse-icon-gear,
+.copse-icon-lid,
+.copse-icon-lens,
+.copse-icon-chev {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    transform 0.32s var(--ease-spring),
+    opacity 0.2s;
+}
+
+*:hover > .copse-icon .copse-icon-pin,
+*:focus-visible > .copse-icon .copse-icon-pin,
+.copse-icon:hover .copse-icon-pin {
+  transform: translateY(-2px) rotate(-14deg) scale(1.08);
+}
+
+*:hover > .copse-icon .copse-icon-gear,
+*:focus-visible > .copse-icon .copse-icon-gear,
+.copse-icon:hover .copse-icon-gear {
+  transform: rotate(60deg);
+}
+
+*:hover > .copse-icon .copse-icon-lid,
+*:focus-visible > .copse-icon .copse-icon-lid,
+.copse-icon:hover .copse-icon-lid {
+  transform: translateY(-2.5px) rotate(-12deg);
+}
+
+*:hover > .copse-icon .copse-icon-lens,
+*:focus-visible > .copse-icon .copse-icon-lens,
+.copse-icon:hover .copse-icon-lens {
+  transform: translate(1.5px, -1.5px);
+}
+
+*:hover > .copse-icon .copse-icon-chev-left,
+.copse-icon:hover .copse-icon-chev-left {
+  transform: translateX(-2.5px);
+}
+
+*:hover > .copse-icon .copse-icon-chev-right,
+.copse-icon:hover .copse-icon-chev-right {
+  transform: translateX(2.5px);
+}
+
+.copse-icon-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.35s var(--ease-out);
+}
+
+*:active > .copse-icon .copse-icon-check-path {
+  stroke-dashoffset: 24;
+}

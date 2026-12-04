@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { BrandIntro } from '../components/BrandIntro';
+import { BrandLogo } from '../components/BrandLogo';
 import {
   Button,
   CopyButton,
@@ -72,7 +74,9 @@ export function MainWindow() {
   const [stats, setStats] = useState<StorageStats | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [showIntro, setShowIntro] = useState(false);
 
+  const logoTargetRef = useRef<HTMLDivElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
 
   const applyAppearance = useCallback((s: Record<string, unknown>) => {
@@ -126,6 +130,11 @@ export function MainWindow() {
         setSchema(sc);
         setSettings(vals);
         applyAppearance(vals);
+        const mode = vals['appearance.introAnimation'] ?? 'once';
+        if (mode === 'every' || (mode === 'once' && !sessionStorage.getItem('copse_intro_played'))) {
+          sessionStorage.setItem('copse_intro_played', '1');
+          setShowIntro(true);
+        }
       } catch {
         // Ignore
       }
@@ -204,7 +213,9 @@ export function MainWindow() {
           gap: 12,
         }}
       >
-        <h1 style={{ fontSize: '1.6rem' }}>Copse</h1>
+        <div ref={logoTargetRef} style={{ opacity: showIntro ? 0 : 1 }}>
+          <BrandLogo height={38} />
+        </div>
         <TabBar
           active={tab}
           onChange={(next) => {
@@ -511,6 +522,9 @@ export function MainWindow() {
             )}
           </div>
         </GlassCard>
+      )}
+      {showIntro && (
+        <BrandIntro targetRef={logoTargetRef} onDone={() => setShowIntro(false)} />
       )}
     </main>
   );
