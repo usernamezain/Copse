@@ -50,3 +50,10 @@ h2 {
     transition-duration: 0.01ms !important;
   }
 }
+
+body[data-hidden='true'] *,
+body[data-hidden='true'] *::before,
+body[data-hidden='true'] *::after {
+  animation: none !important;
+  transition: none !important;
+}

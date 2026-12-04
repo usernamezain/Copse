@@ -148,6 +148,7 @@ export function Popup() {
       });
 
     const unlistenOpen = listen('popup-opened', () => {
+      document.body.removeAttribute('data-hidden');
       setTab('history');
       setQuery('');
       setKindFilter('');
@@ -156,11 +157,21 @@ export function Popup() {
       searchInputRef.current?.focus();
     });
 
+    const onVisChange = () => {
+      if (document.hidden) {
+        document.body.setAttribute('data-hidden', 'true');
+      } else {
+        document.body.removeAttribute('data-hidden');
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+
     const unlistenSettings = listen<Record<string, unknown>>('settings-changed', (ev) => {
       applySettings(ev.payload);
     });
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisChange);
       void unlistenOpen.then((fn) => fn());
       void unlistenSettings.then((fn) => fn());
     };
@@ -350,6 +361,8 @@ export function Popup() {
       </div>
 
       <div
+        role="listbox"
+        aria-label="Clipboard items"
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -381,6 +394,8 @@ export function Popup() {
               <button
                 key={item.id}
                 type="button"
+                role="option"
+                aria-selected={active}
                 onClick={() => {
                   setSelectedIndex(idx);
                   invoke('paste_item', { id: item.id, plainText: false }).catch(() => {});
