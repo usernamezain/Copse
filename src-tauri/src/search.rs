@@ -208,4 +208,70 @@ mod tests {
         .expect("shown");
         assert_eq!(trashed_shown.items.len(), 1);
     }
+
+    #[test]
+    #[ignore]
+    fn perf_100k_search_and_capture() {
+        let dir = std::env::temp_dir().join("copse_perf_100k");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let db_path = dir.join("perf.db");
+        let mut conn = crate::db::open_connection(&db_path).expect("open");
+
+        let tx = conn.transaction().expect("tx");
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO items (kind, hash, text_content, byte_size, source_app, created_at, last_used_at, use_count)
+                     VALUES ('text', ?1, ?2, ?3, 'perf.exe', ?4, ?4, 1)",
+                )
+                .expect("prep");
+            for i in 0..100_000i64 {
+                let text = if i == 50_000 {
+                    "needle_copse_unique_target_match".to_string()
+                } else {
+                    format!("benchmark clipboard entry number {i} lorem ipsum dolor sit amet")
+                };
+                let hash = blake3::hash(text.as_bytes());
+                stmt.execute(rusqlite::params![
+                    hash.as_bytes().as_slice(),
+                    text,
+                    text.len() as i64,
+                    1_700_000_000_000i64 + i
+                ])
+                .expect("ins");
+            }
+        }
+        tx.commit().expect("commit");
+
+        let t_search = std::time::Instant::now();
+        let res = search_items(&conn, "unique_target", &SearchFilters::default(), None, 15)
+            .expect("search");
+        let search_ms = t_search.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(res.items.len(), 1);
+        println!("PERF search_100k_ms={search_ms:.2}");
+        assert!(search_ms < 30.0, "Search {search_ms:.2} ms exceeded 30 ms");
+
+        let t_text = std::time::Instant::now();
+        upsert_text(&conn, "fresh capture text item", Some("notepad.exe")).expect("upsert");
+        let text_ms = t_text.elapsed().as_secs_f64() * 1000.0;
+        println!("PERF capture_text_ms={text_ms:.2}");
+        assert!(
+            text_ms < 50.0,
+            "Text capture {text_ms:.2} ms exceeded 50 ms"
+        );
+
+        let img_4k = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            3840,
+            2160,
+            image::Rgba([43, 74, 31, 255]),
+        ));
+        let t_img = std::time::Instant::now();
+        let _saved = crate::images::encode::save_dynamic_image(&dir, &img_4k).expect("save 4k");
+        let img_ms = t_img.elapsed().as_secs_f64() * 1000.0;
+        println!("PERF capture_4k_ms={img_ms:.2}");
+        assert!(img_ms < 300.0, "4K capture {img_ms:.2} ms exceeded 300 ms");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

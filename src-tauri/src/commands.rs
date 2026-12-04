@@ -115,6 +115,7 @@ pub fn paste_item(
 pub fn hide_popup(app: AppHandle) {
     if let Some(popup) = app.get_webview_window("popup") {
         let _ = popup.hide();
+        std::thread::spawn(crate::windows::trim_idle_working_set);
     }
 }
 
@@ -313,4 +314,53 @@ pub fn clear_all_history(db: State<'_, DbWriter>) -> Result<usize, String> {
     let data_dir = db::app_data_dir()?;
     queries::clear_all_history(&conn, &data_dir)
         .map_err(|e| format!("Failed to clear history: {e}"))
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn seed_test_data(db: State<'_, DbWriter>) -> Result<String, String> {
+    let mut conn = db.open_readonly()?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("Failed to start tx: {e}"))?;
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT OR IGNORE INTO items (kind, hash, text_content, byte_size, source_app, created_at, last_used_at, use_count)
+                 VALUES ('text', ?1, ?2, ?3, 'seed.exe', ?4, ?4, 1)",
+            )
+            .map_err(|e| format!("Prepare failed: {e}"))?;
+        for i in 0..100_000i64 {
+            let text =
+                format!("Seeded clipboard item number {i} with searchable keyword copsebench");
+            let hash = blake3::hash(text.as_bytes());
+            stmt.execute(rusqlite::params![
+                hash.as_bytes().as_slice(),
+                text,
+                text.len() as i64,
+                1_700_000_000_000i64 + i
+            ])
+            .map_err(|e| format!("Insert text failed: {e}"))?;
+        }
+        let mut img_stmt = tx
+            .prepare(
+                "INSERT OR IGNORE INTO items (kind, hash, image_path, thumb_path, width, height, byte_size, source_app, created_at, last_used_at, use_count)
+                 VALUES ('image', ?1, ?2, ?3, 1920, 1080, 102400, 'seed.exe', ?4, ?4, 1)",
+            )
+            .map_err(|e| format!("Prepare img failed: {e}"))?;
+        for i in 0..5_000i64 {
+            let key = format!("seed-img-{i}");
+            let hash = blake3::hash(key.as_bytes());
+            img_stmt
+                .execute(rusqlite::params![
+                    hash.as_bytes().as_slice(),
+                    format!("images/00/seed_{i}.png"),
+                    format!("images/00/seed_{i}_thumb.png"),
+                    1_700_000_200_000i64 + i
+                ])
+                .map_err(|e| format!("Insert img failed: {e}"))?;
+        }
+    }
+    tx.commit().map_err(|e| format!("Commit failed: {e}"))?;
+    Ok("Seeded 100,000 text items and 5,000 image items".to_string())
 }

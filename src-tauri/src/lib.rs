@@ -64,6 +64,8 @@ pub fn run() {
             commands::get_storage_stats,
             commands::export_backup,
             commands::clear_all_history,
+            #[cfg(debug_assertions)]
+            commands::seed_test_data,
         ])
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -167,9 +169,15 @@ pub fn run() {
                 popup.on_window_event(move |event| {
                     if let WindowEvent::Focused(false) = event {
                         let _ = popup_clone.hide();
+                        std::thread::spawn(windows::trim_idle_working_set);
                     }
                 });
             }
+
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                windows::trim_idle_working_set();
+            });
 
             for key in ["hotkeys.togglePopup", "hotkeys.openMain"] {
                 let fallback = if key == "hotkeys.togglePopup" {

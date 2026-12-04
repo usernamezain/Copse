@@ -126,10 +126,14 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --no-bundle
-      - name: Measure idle RAM and CPU (30s)
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --release perf_100k_search_and_capture -- --ignored --nocapture
+      - run: pnpm tauri build --bundles nsis
+      - name: Measure idle RAM, CPU, and installer size
         shell: pwsh
         run: |
+          $nsis = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          $installerMb = [math]::Round($nsis.Length / 1MB, 2)
+
           $proc = Start-Process -FilePath "src-tauri/target/release/copse.exe" -PassThru
           Start-Sleep -Seconds 30
 
@@ -145,9 +149,14 @@ jobs:
           | --- | --- | --- |
           | Idle RAM (total) | $totalMb MB | < 60 MB |
           | CPU time (30s idle) | $cpuSec s | ~0 s |
+          | NSIS Installer size | $installerMb MB | < 15 MB |
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
           if ($totalMb -gt 60) {
             Write-Error "Idle RAM $totalMb MB exceeds 60 MB budget"
+            exit 1
+          }
+          if ($installerMb -gt 15) {
+            Write-Error "Installer size $installerMb MB exceeds 15 MB budget"
             exit 1
           }
