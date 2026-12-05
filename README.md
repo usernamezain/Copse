@@ -1,16 +1,26 @@
-# Copse
+<p align="center">
+  <img src="branding/logo-lockup.svg" alt="Copse" width="320" />
+</p>
 
-A fast, low-memory Windows 10/11 clipboard manager built with Tauri v2, Rust, and React.
+<p align="center">
+  <strong>A fast, low-memory Windows 10/11 clipboard manager built with Tauri v2, Rust, and React.</strong>
+</p>
 
-[![Latest Release](https://img.shields.io/github/v/release/usernamezain/Copse)](https://github.com/usernamezain/Copse/releases/latest)
-[![Total Downloads](https://img.shields.io/github/downloads/usernamezain/Copse/total)](https://github.com/usernamezain/Copse/releases)
-[![Release Build](https://github.com/usernamezain/Copse/actions/workflows/release.yml/badge.svg)](https://github.com/usernamezain/Copse/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-2b4a1f.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-6f9a4a.svg)](https://github.com/usernamezain/Copse/releases/latest)
+<p align="center">
+  <a href="https://github.com/usernamezain/Copse/releases/latest"><img src="https://img.shields.io/github/v/release/usernamezain/Copse" alt="Latest Release" /></a>
+  <a href="https://github.com/usernamezain/Copse/releases"><img src="https://img.shields.io/github/downloads/usernamezain/Copse/total" alt="Total Downloads" /></a>
+  <a href="https://github.com/usernamezain/Copse/actions/workflows/release.yml"><img src="https://github.com/usernamezain/Copse/actions/workflows/release.yml/badge.svg" alt="Release Build" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2b4a1f.svg" alt="License: MIT" /></a>
+  <a href="https://github.com/usernamezain/Copse/releases/latest"><img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-6f9a4a.svg" alt="Platform: Windows 10/11" /></a>
+</p>
+
+<p align="center">
+  <img src="branding/Copse-intro-preview.gif" alt="Copse brand intro preview" width="420" />
+</p>
 
 ## Download
 
-**[Download Copse (Windows Setup)](https://github.com/usernamezain/Copse/releases/latest/download/Copse-Setup.exe)**
+> **[Download Copse-Setup.exe (Windows Installer)](https://github.com/usernamezain/Copse/releases/latest/download/Copse-Setup.exe)** — one-click Windows 10/11 installer (`~2.1 MB`, always points to the latest release).
 
 | Package | Link | Notes |
 | --- | --- | --- |
@@ -54,6 +64,7 @@ Get-FileHash -Algorithm SHA256 .\Copse-Setup.exe
 - **Fast Global Search**: SQLite FTS5 trigram search across your entire history.
 - **Two-Window Architecture**: Lean popup on hotkey (`Ctrl+Shift+V`) and an on-demand main window destroyed on close.
 - **Windows Acrylic**: Native glassmorphic UI with light/dark themes and a toggle to disable Acrylic.
+- **Quick Paste & Text Transforms**: Paste any of the top 9 items with `Ctrl+1`–`9`, or transform text (`Trim`, `UPPERCASE`, `lowercase`, `Title Case`, `JSON Prettify`) before pasting.
 
 ### Default Hotkey & Keyboard Shortcuts
 
@@ -65,6 +76,7 @@ Default global hotkey: **`Ctrl+Shift+V`** (`Win+V` is reserved by Windows).
 | `Up` / `Down` | Select item |
 | `Left` / `Right` or `PageUp` / `PageDown` | Change page |
 | `Enter` | Paste selected item |
+| `Ctrl+1` – `Ctrl+9` | Quick paste item 1–9 on current page |
 | `Shift+Enter` | Paste as plain text |
 | `Tab` | Switch between History and Pinned |
 | `P` | Pin / unpin item |

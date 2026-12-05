@@ -250,6 +250,13 @@ export function Popup() {
         void invoke('trash_item', { id: item.id }).then(() =>
           loadPage(tab, query, kindFilter, currentCursor, pageSize),
         );
+      } else if (e.ctrlKey && e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        const target = items[idx];
+        if (target) {
+          e.preventDefault();
+          void invoke('paste_item', { id: target.id, plainText: e.shiftKey });
+        }
       } else if (e.key === 'Enter') {
         e.preventDefault();
         void pasteSelected(e.shiftKey);
@@ -468,6 +475,7 @@ export function Popup() {
                   }}
                 >
                   <span>
+                    {idx < 9 ? `Ctrl+${idx + 1} · ` : ''}
                     {item.pinned ? 'Pinned · ' : ''}
                     {item.kind === 'html' ? 'Rich · ' : ''}
                     {item.kind === 'files'
@@ -489,6 +497,47 @@ export function Popup() {
         )}
       </div>
 
+      {items[selectedIndex] &&
+        (items[selectedIndex].kind === 'text' || items[selectedIndex].kind === 'html') && (
+          <div
+            style={{
+              display: 'flex',
+              gap: 4,
+              flexWrap: 'wrap',
+              padding: '2px 2px 0',
+            }}
+          >
+            {(
+              [
+                ['trim', 'Trim'],
+                ['uppercase', 'UPPER'],
+                ['lowercase', 'lower'],
+                ['titlecase', 'Title'],
+                ['json_prettify', 'JSON'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className="copse-chip"
+                onClick={() => {
+                  const target = items[selectedIndex];
+                  if (target) {
+                    void invoke('transform_and_paste', {
+                      id: target.id,
+                      mode,
+                      pasteNow: true,
+                    });
+                  }
+                }}
+                style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
       <footer
         style={{
           display: 'flex',
@@ -498,7 +547,7 @@ export function Popup() {
           padding: '2px 4px',
         }}
       >
-        <span>Enter: Paste · PgUp/Dn: Page</span>
+        <span>Enter / Ctrl+1..9: Paste · PgUp/Dn: Page</span>
         <span>Tab: Switch · Esc: Clear/Close</span>
       </footer>
     </div>

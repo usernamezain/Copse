@@ -112,6 +112,37 @@ pub fn paste_item(
 }
 
 #[tauri::command]
+pub fn transform_and_paste(
+    app: AppHandle,
+    db: State<'_, DbWriter>,
+    id: i64,
+    mode: String,
+    paste_now: bool,
+) -> Result<String, String> {
+    let conn = db.open_readonly()?;
+    let payload = queries::get_item_for_paste(&conn, id)
+        .map_err(|e| format!("Failed to read item: {e}"))?
+        .ok_or_else(|| "Item not found".to_string())?;
+    let text = payload
+        .text_content
+        .ok_or_else(|| "Item has no text content".to_string())?;
+    let transformed = crate::transforms::apply_transform(&text, &mode)?;
+    writers::write_unicode_text(&transformed)?;
+
+    if paste_now {
+        if let Some(popup) = app.get_webview_window("popup") {
+            let _ = popup.hide();
+            std::thread::spawn(crate::windows::trim_idle_working_set);
+        }
+        std::thread::spawn(|| {
+            paste::restore_focus_and_paste();
+        });
+    }
+
+    Ok(transformed)
+}
+
+#[tauri::command]
 pub fn hide_popup(app: AppHandle) {
     if let Some(popup) = app.get_webview_window("popup") {
         let _ = popup.hide();

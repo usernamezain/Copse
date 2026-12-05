@@ -8,6 +8,7 @@ pub mod logging;
 pub mod paste;
 pub mod search;
 pub mod settings;
+pub mod transforms;
 pub mod windows;
 
 use tauri::{
@@ -54,6 +55,7 @@ pub fn run() {
             commands::list_items,
             commands::search,
             commands::paste_item,
+            commands::transform_and_paste,
             commands::hide_popup,
             commands::toggle_pin,
             commands::reorder_pin,

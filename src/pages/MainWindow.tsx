@@ -335,7 +335,34 @@ export function MainWindow() {
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                      <div style={{ display: 'flex', gap: 8, flexShrink: 0, alignItems: 'center' }}>
+                        {item.text_content && (
+                          <select
+                            aria-label="Transform and copy"
+                            defaultValue=""
+                            className="copse-select"
+                            style={{ width: 'auto', padding: '6px 10px', fontSize: '0.78rem' }}
+                            onChange={(e) => {
+                              const mode = e.target.value;
+                              e.target.value = '';
+                              if (!mode) return;
+                              void invoke('transform_and_paste', {
+                                id: item.id,
+                                mode,
+                                pasteNow: false,
+                              });
+                            }}
+                          >
+                            <option value="" disabled>
+                              Transform…
+                            </option>
+                            <option value="trim">Trim</option>
+                            <option value="uppercase">UPPERCASE</option>
+                            <option value="lowercase">lowercase</option>
+                            <option value="titlecase">Title Case</option>
+                            <option value="json_prettify">JSON Prettify</option>
+                          </select>
+                        )}
                         {item.text_content && <CopyButton text={item.text_content} label="Copy" />}
                         {tab !== 'trash' ? (
                           <>
