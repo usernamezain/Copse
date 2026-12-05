@@ -37,6 +37,7 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Zain Ali Mughal",
     "targets": "all",
     "icon": [
       "icons/32x32.png",

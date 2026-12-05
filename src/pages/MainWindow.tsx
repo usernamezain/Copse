@@ -5,6 +5,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { BrandIntro } from '../components/BrandIntro';
 import { BrandLogo } from '../components/BrandLogo';
 import { maskSecretPreview } from '../utils/privacy';
+import { extractColorSwatch, extractUrlDomain } from '../utils/preview';
 import {
   Button,
   CopyButton,
@@ -65,6 +66,15 @@ interface StorageStats {
   limit_hit: boolean;
 }
 
+interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  download_url: string | null;
+  release_notes: string | null;
+}
+
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -83,6 +93,10 @@ export function MainWindow() {
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
+  const [ocrBusyId, setOcrBusyId] = useState<number | null>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const logoTargetRef = useRef<HTMLDivElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -288,6 +302,14 @@ export function MainWindow() {
               {rowVirtualizer.getVirtualItems().map((vRow) => {
                 const item = items[vRow.index];
                 if (!item) return null;
+                const colorSwatch =
+                  item.kind === 'text' || item.kind === 'html'
+                    ? extractColorSwatch(item.text_content)
+                    : null;
+                const urlDomain =
+                  item.kind === 'text' || item.kind === 'html'
+                    ? extractUrlDomain(item.text_content)
+                    : null;
                 return (
                   <div
                     key={item.id}
@@ -316,6 +338,20 @@ export function MainWindow() {
                             }}
                           />
                         )}
+                        {colorSwatch && (
+                          <span
+                            aria-hidden="true"
+                            title={colorSwatch}
+                            style={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: 4,
+                              background: colorSwatch,
+                              border: '1px solid var(--border-control)',
+                              flexShrink: 0,
+                            }}
+                          />
+                        )}
                         <div style={{ minWidth: 0 }}>
                           <div
                             style={{
@@ -326,8 +362,26 @@ export function MainWindow() {
                               maxWidth: 480,
                             }}
                           >
+                            {urlDomain && (
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  padding: '1px 7px',
+                                  marginRight: 6,
+                                  borderRadius: 999,
+                                  fontSize: '0.72rem',
+                                  background: 'var(--surface-pill)',
+                                  border: '1px solid var(--border-control)',
+                                  color: 'var(--text-sub)',
+                                }}
+                              >
+                                {urlDomain}
+                              </span>
+                            )}
                             {item.kind === 'image'
-                              ? `Image (${item.width ?? 0} × ${item.height ?? 0})`
+                              ? item.text_content
+                                ? `Image (${item.width ?? 0} × ${item.height ?? 0}) · OCR: ${item.text_content}`
+                                : `Image (${item.width ?? 0} × ${item.height ?? 0})`
                               : maskSecretPreview(
                                   item.text_content ?? '',
                                   settings['privacy.maskSecrets'] === true,
@@ -343,6 +397,20 @@ export function MainWindow() {
                       </div>
 
                       <div style={{ display: 'flex', gap: 8, flexShrink: 0, alignItems: 'center' }}>
+                        {item.kind === 'image' && (
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              if (ocrBusyId === item.id) return;
+                              setOcrBusyId(item.id);
+                              void invoke<string | null>('ocr_image', { id: item.id })
+                                .then(() => loadList(tab, query))
+                                .finally(() => setOcrBusyId(null));
+                            }}
+                          >
+                            {ocrBusyId === item.id ? 'OCR…' : 'OCR'}
+                          </Button>
+                        )}
                         {item.text_content && (
                           <select
                             aria-label="Transform and copy"
@@ -443,6 +511,57 @@ export function MainWindow() {
               {settingError}
             </div>
           )}
+          <GlassCard>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h2 style={{ fontSize: '1.1rem', marginBottom: 4 }}>Updates</h2>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  {updateError
+                    ? updateError
+                    : updateInfo
+                      ? updateInfo.update_available
+                        ? `Update available: v${updateInfo.latest_version} (current: v${updateInfo.current_version})`
+                        : `You are on the latest version (v${updateInfo.current_version}).`
+                      : 'Check GitHub Releases for newer Copse installers.'}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {updateInfo?.update_available && (
+                  <a
+                    href={updateInfo.download_url ?? updateInfo.release_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="copse-btn-primary"
+                    style={{ textDecoration: 'none', padding: '7px 14px', fontSize: '0.84rem' }}
+                  >
+                    Download v{updateInfo.latest_version}
+                  </a>
+                )}
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    if (updateChecking) return;
+                    setUpdateChecking(true);
+                    setUpdateError(null);
+                    void invoke<UpdateCheckResult>('check_for_updates')
+                      .then((res) => setUpdateInfo(res))
+                      .catch((err) => setUpdateError(String(err)))
+                      .finally(() => setUpdateChecking(false));
+                  }}
+                >
+                  {updateChecking ? 'Checking…' : 'Check for Updates'}
+                </Button>
+              </div>
+            </div>
+          </GlassCard>
           {categories.map((cat) => (
             <GlassCard key={cat}>
               <h2 style={{ fontSize: '1.2rem', marginBottom: 14 }}>{cat}</h2>

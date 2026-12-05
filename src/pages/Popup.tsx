@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { TabBar } from '../components/ui';
 import { maskSecretPreview } from '../utils/privacy';
+import { extractColorSwatch, extractUrlDomain } from '../utils/preview';
 
 interface Cursor {
   last_used_at: number;
@@ -475,6 +476,10 @@ export function Popup() {
           items.map((item, idx) => {
             const active = idx === selectedIndex;
             const text = item.text_content ?? '';
+            const colorSwatch =
+              item.kind === 'text' || item.kind === 'html' ? extractColorSwatch(text) : null;
+            const urlDomain =
+              item.kind === 'text' || item.kind === 'html' ? extractUrlDomain(text) : null;
             return (
               <button
                 key={item.id}
@@ -515,23 +520,81 @@ export function Popup() {
                         flexShrink: 0,
                       }}
                     />
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
-                      Image · {item.width ?? 0} × {item.height ?? 0}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                        Image · {item.width ?? 0} × {item.height ?? 0}
+                      </div>
+                      {text && (
+                        <div
+                          style={{
+                            fontSize: '0.74rem',
+                            color: 'var(--text-muted)',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            maxWidth: 300,
+                          }}
+                        >
+                          OCR: {highlightText(maskSecretPreview(text, maskSecrets, maskCustom), query)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (
                   <div
                     style={{
-                      fontSize: '0.88rem',
-                      lineHeight: 1.35,
-                      display: '-webkit-box',
-                      WebkitLineClamp: 3,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                      wordBreak: 'break-word',
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 8,
                     }}
                   >
-                    {highlightText(maskSecretPreview(text, maskSecrets, maskCustom), query)}
+                    {colorSwatch && (
+                      <span
+                        aria-hidden="true"
+                        title={colorSwatch}
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: 4,
+                          background: colorSwatch,
+                          border: '1px solid var(--border-control)',
+                          flexShrink: 0,
+                          marginTop: 2,
+                        }}
+                      />
+                    )}
+                    <div
+                      style={{
+                        fontSize: '0.88rem',
+                        lineHeight: 1.35,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 3,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                        wordBreak: 'break-word',
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      {urlDomain && (
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '1px 6px',
+                            marginRight: 6,
+                            borderRadius: 999,
+                            fontSize: '0.7rem',
+                            background: 'var(--surface-pill)',
+                            border: '1px solid var(--border-control)',
+                            color: 'var(--text-sub)',
+                            verticalAlign: 'middle',
+                          }}
+                        >
+                          {urlDomain}
+                        </span>
+                      )}
+                      {highlightText(maskSecretPreview(text, maskSecrets, maskCustom), query)}
+                    </div>
                   </div>
                 )}
                 <div

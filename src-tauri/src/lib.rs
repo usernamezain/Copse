@@ -5,10 +5,12 @@ pub mod commands;
 pub mod db;
 pub mod images;
 pub mod logging;
+pub mod ocr;
 pub mod paste;
 pub mod search;
 pub mod settings;
 pub mod transforms;
+pub mod updater;
 pub mod windows;
 
 use tauri::{
@@ -71,6 +73,8 @@ pub fn run() {
             commands::quick_clear,
             commands::export_backup,
             commands::clear_all_history,
+            commands::ocr_image,
+            commands::check_for_updates,
             #[cfg(debug_assertions)]
             commands::seed_test_data,
         ])

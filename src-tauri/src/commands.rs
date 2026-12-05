@@ -373,6 +373,46 @@ pub fn clear_all_history(db: State<'_, DbWriter>) -> Result<usize, String> {
         .map_err(|e| format!("Failed to clear history: {e}"))
 }
 
+#[tauri::command]
+pub fn ocr_image(db: State<'_, DbWriter>, id: i64) -> Result<Option<String>, String> {
+    let conn = db.open_readonly()?;
+    let row: Option<(Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT image_path, text_content FROM items WHERE id = ?1 AND kind = 'image'",
+            rusqlite::params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+
+    let Some((image_path, existing_text)) = row else {
+        return Err("Image item not found".to_string());
+    };
+
+    if let Some(existing) = existing_text
+        && !existing.trim().is_empty()
+    {
+        return Ok(Some(existing));
+    }
+
+    let Some(path) = image_path else {
+        return Ok(None);
+    };
+
+    let extracted = crate::ocr::extract_text_from_png(std::path::Path::new(&path));
+    if let Some(ref text) = extracted {
+        let _ = conn.execute(
+            "UPDATE items SET text_content = ?1 WHERE id = ?2",
+            rusqlite::params![text, id],
+        );
+    }
+    Ok(extracted)
+}
+
+#[tauri::command]
+pub fn check_for_updates() -> Result<crate::updater::UpdateCheckResult, String> {
+    crate::updater::check_for_updates()
+}
+
 #[cfg(debug_assertions)]
 #[tauri::command]
 pub fn seed_test_data(db: State<'_, DbWriter>) -> Result<String, String> {
