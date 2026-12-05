@@ -223,8 +223,10 @@ def render_frame(t_ms, w=480, h=180, ss=3):
             d.rectangle([0, int(baseline), W, H], fill=0)
         composite_mask(canvas, m_img, FOREST, alpha)
 
-    # Downsample 3x -> 1x with LANCZOS
-    u8 = np.clip(canvas * 255.0, 0, 255).astype(np.uint8)
+    # Downsample 3x -> 1x with LANCZOS (RGB is 0..255, alpha is 0..1)
+    rgb = np.clip(canvas[..., :3], 0, 255).astype(np.uint8)
+    alpha_u8 = np.clip(canvas[..., 3] * 255.0, 0, 255).astype(np.uint8)
+    u8 = np.dstack([rgb, alpha_u8])
     out = Image.fromarray(u8, "RGBA").resize((w, h), Image.Resampling.LANCZOS)
     return out
 
