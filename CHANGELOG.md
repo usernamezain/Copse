@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-05
+
+- fix: add transform feedback, settings toggles, and browser URL launcher
+
+
 ## [0.3.2] - 2026-12-05
 
 - chore: remove Windows OCR to prevent UI freezes and keep Copse lightweight
