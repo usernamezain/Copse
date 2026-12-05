@@ -34,6 +34,15 @@ interface ListItemsResponse {
   total_count: number;
 }
 
+interface StorageStats {
+  total_items: number;
+  trashed_items: number;
+  limit_enabled: boolean;
+  max_items: number;
+  usage_percent: number;
+  limit_hit: boolean;
+}
+
 type PopupTab = 'history' | 'pinned';
 type KindFilter = '' | 'text' | 'html' | 'image' | 'files';
 
@@ -78,7 +87,9 @@ export function Popup() {
   const [totalCount, setTotalCount] = useState(0);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [maskSecrets, setMaskSecrets] = useState(false);
+  const [maskCustom, setMaskCustom] = useState('');
   const [paused, setPaused] = useState(false);
+  const [storageAlert, setStorageAlert] = useState<StorageStats | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const pageIndex = cursorStack.length - 1;
@@ -143,7 +154,14 @@ export function Popup() {
         setPageSize(perPage);
       }
       setMaskSecrets(s['privacy.maskSecrets'] === true);
+      setMaskCustom(String(s['privacy.maskCustomPatterns'] ?? ''));
       setPaused(s['capture.paused'] === true);
+    };
+
+    const refreshStats = () => {
+      void invoke<StorageStats>('get_storage_stats')
+        .then((st) => setStorageAlert(st.limit_hit ? st : null))
+        .catch(() => {});
     };
 
     void invoke<Record<string, unknown>>('get_settings')
@@ -151,6 +169,7 @@ export function Popup() {
       .catch(() => {
         document.body.setAttribute('data-acrylic', 'true');
       });
+    refreshStats();
 
     const unlistenOpen = listen('popup-opened', () => {
       document.body.removeAttribute('data-hidden');
@@ -159,6 +178,7 @@ export function Popup() {
       setKindFilter('');
       setCursorStack([null]);
       setSelectedIndex(0);
+      refreshStats();
       searchInputRef.current?.focus();
     });
 
@@ -377,6 +397,54 @@ export function Popup() {
         ))}
       </div>
 
+      {storageAlert && (
+        <div
+          role="alert"
+          style={{
+            padding: '8px 10px',
+            borderRadius: 'var(--radius-input)',
+            background: 'var(--surface-well-focus)',
+            border: '1px solid var(--accent)',
+            display: 'grid',
+            gap: 6,
+            fontSize: '0.76rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+            <span>
+              Storage at {storageAlert.usage_percent}% ({storageAlert.total_items}/
+              {storageAlert.max_items})
+            </span>
+            <span>{storageAlert.trashed_items} in Trash</span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(
+              [
+                ['trash', 'Empty Trash'],
+                ['oldest_half', 'Trim Oldest 50%'],
+                ['purge_unpinned', 'Purge Unpinned'],
+              ] as const
+            ).map(([scope, label]) => (
+              <button
+                key={scope}
+                type="button"
+                className="copse-chip"
+                onClick={() => {
+                  void invoke('quick_clear', { scope }).then(async () => {
+                    await loadPage(tab, query, kindFilter, null, pageSize);
+                    const st = await invoke<StorageStats>('get_storage_stats');
+                    setStorageAlert(st.limit_hit ? st : null);
+                  });
+                }}
+                style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div
         role="listbox"
         aria-label="Clipboard items"
@@ -463,7 +531,7 @@ export function Popup() {
                       wordBreak: 'break-word',
                     }}
                   >
-                    {highlightText(maskSecretPreview(text, maskSecrets), query)}
+                    {highlightText(maskSecretPreview(text, maskSecrets, maskCustom), query)}
                   </div>
                 )}
                 <div

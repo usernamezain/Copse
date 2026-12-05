@@ -239,6 +239,62 @@ pub fn settings_schema() -> Vec<SettingDef> {
             description: "Off by default. History never auto-expires unless enabled.".into(),
         },
         SettingDef {
+            key: "storage.maxItems".into(),
+            kind: SettingKind::Number,
+            default: json!(5000),
+            min: Some(100),
+            max: Some(100000),
+            options: None,
+            label: "Max stored items".into(),
+            category: "Storage".into(),
+            description: "Warn or prune when active items reach this count.".into(),
+        },
+        SettingDef {
+            key: "storage.maxSizeMb".into(),
+            kind: SettingKind::Number,
+            default: json!(250),
+            min: Some(10),
+            max: Some(5000),
+            options: None,
+            label: "Max storage size (MB)".into(),
+            category: "Storage".into(),
+            description: "Maximum combined database and images size.".into(),
+        },
+        SettingDef {
+            key: "storage.warnAtPercent".into(),
+            kind: SettingKind::Number,
+            default: json!(90),
+            min: Some(50),
+            max: Some(100),
+            options: None,
+            label: "Popup warning threshold (%)".into(),
+            category: "Storage".into(),
+            description: "Show a quick-clear banner in the popup when usage hits this %.".into(),
+        },
+        SettingDef {
+            key: "storage.autoPruneOnLimit".into(),
+            kind: SettingKind::Boolean,
+            default: json!(false),
+            min: None,
+            max: None,
+            options: None,
+            label: "Auto-prune oldest unpinned items".into(),
+            category: "Storage".into(),
+            description: "Automatically move oldest unpinned items to Trash when over limit."
+                .into(),
+        },
+        SettingDef {
+            key: "storage.autoClearTrashDays".into(),
+            kind: SettingKind::Number,
+            default: json!(0),
+            min: Some(0),
+            max: Some(365),
+            options: None,
+            label: "Auto-empty Trash after (days, 0 = off)".into(),
+            category: "Storage".into(),
+            description: "Permanently delete Trash items older than N days (0 = never).".into(),
+        },
+        SettingDef {
             key: "privacy.maskSecrets".into(),
             kind: SettingKind::Boolean,
             default: json!(false),
@@ -249,6 +305,28 @@ pub fn settings_schema() -> Vec<SettingDef> {
             category: "Privacy".into(),
             description: "Visually mask tokens or API keys in previews without deleting them."
                 .into(),
+        },
+        SettingDef {
+            key: "privacy.maskCustomPatterns".into(),
+            kind: SettingKind::Textarea,
+            default: json!(""),
+            min: None,
+            max: None,
+            options: None,
+            label: "Custom secret prefixes (one per line)".into(),
+            category: "Privacy".into(),
+            description: "Extra prefixes (e.g. xoxb-, npm_) to mask in previews.".into(),
+        },
+        SettingDef {
+            key: "privacy.clearOnExit".into(),
+            kind: SettingKind::Boolean,
+            default: json!(false),
+            min: None,
+            max: None,
+            options: None,
+            label: "Clear unpinned history on quit".into(),
+            category: "Privacy".into(),
+            description: "Automatically clear unpinned items when quitting Copse.".into(),
         },
     ]
 }
@@ -293,6 +371,12 @@ impl SettingsStore {
     pub fn get_bool(&self, key: &str, fallback: bool) -> bool {
         self.get_value(key)
             .and_then(|v| v.as_bool())
+            .unwrap_or(fallback)
+    }
+
+    pub fn get_i64(&self, key: &str, fallback: i64) -> i64 {
+        self.get_value(key)
+            .and_then(|v| v.as_i64())
             .unwrap_or(fallback)
     }
 

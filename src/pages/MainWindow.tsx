@@ -57,6 +57,12 @@ interface StorageStats {
   total_items: number;
   trashed_items: number;
   pinned_items: number;
+  limit_enabled: boolean;
+  max_items: number;
+  max_size_mb: number;
+  warn_at_percent: number;
+  usage_percent: number;
+  limit_hit: boolean;
 }
 
 function formatBytes(bytes: number) {
@@ -325,6 +331,7 @@ export function MainWindow() {
                               : maskSecretPreview(
                                   item.text_content ?? '',
                                   settings['privacy.maskSecrets'] === true,
+                                  String(settings['privacy.maskCustomPatterns'] ?? ''),
                                 )}
                           </div>
                           <div style={{ fontSize: '0.76rem', color: 'var(--text-sub)' }}>
@@ -534,11 +541,46 @@ export function MainWindow() {
                   {stats.total_items} / {stats.pinned_items} / {stats.trashed_items}
                 </strong>
               </ListRow>
+              {stats.limit_enabled && (
+                <ListRow>
+                  <span>
+                    Storage limit ({stats.total_items}/{stats.max_items} items · max{' '}
+                    {stats.max_size_mb} MB)
+                  </span>
+                  <strong>
+                    {stats.usage_percent}% {stats.limit_hit ? '· Limit Hit' : ''}
+                  </strong>
+                </ListRow>
+              )}
             </div>
           ) : (
             <p style={{ color: 'var(--text-muted)', marginBottom: 14 }}>Loading stats...</p>
           )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void invoke('quick_clear', { scope: 'trash' }).then(() => loadStats())
+              }
+            >
+              Empty Trash
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void invoke('quick_clear', { scope: 'oldest_half' }).then(() => loadStats())
+              }
+            >
+              Trim Oldest 50%
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void invoke('quick_clear', { scope: 'purge_unpinned' }).then(() => loadStats())
+              }
+            >
+              Purge Unpinned
+            </Button>
             <Button
               variant="primary"
               onClick={() =>

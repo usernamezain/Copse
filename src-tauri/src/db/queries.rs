@@ -353,6 +353,12 @@ pub struct StorageStats {
     pub total_items: i64,
     pub trashed_items: i64,
     pub pinned_items: i64,
+    pub limit_enabled: bool,
+    pub max_items: i64,
+    pub max_size_mb: i64,
+    pub warn_at_percent: i64,
+    pub usage_percent: u64,
+    pub limit_hit: bool,
 }
 
 fn dir_size(path: &Path) -> u64 {
@@ -374,6 +380,7 @@ fn dir_size(path: &Path) -> u64 {
 pub fn get_storage_stats(
     conn: &Connection,
     data_dir: &Path,
+    settings: &crate::settings::SettingsStore,
 ) -> Result<StorageStats, rusqlite::Error> {
     let total_items: i64 = conn.query_row(
         "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL",
@@ -396,13 +403,141 @@ pub fn get_storage_stats(
         .unwrap_or(0);
     let images_bytes = dir_size(&data_dir.join("images"));
 
+    let limit_enabled = settings.get_bool("storage.enableLimits", false);
+    let max_items = settings.get_i64("storage.maxItems", 5000).max(1);
+    let max_size_mb = settings.get_i64("storage.maxSizeMb", 250).max(1);
+    let warn_at_percent = settings.get_i64("storage.warnAtPercent", 90).clamp(50, 100);
+
+    let item_pct = ((total_items as f64 / max_items as f64) * 100.0).round() as u64;
+    let size_pct = (((db_bytes + images_bytes) as f64 / (max_size_mb as f64 * 1024.0 * 1024.0))
+        * 100.0)
+        .round() as u64;
+    let usage_percent = item_pct.max(size_pct);
+    let limit_hit = limit_enabled && usage_percent >= warn_at_percent as u64;
+
     Ok(StorageStats {
         db_bytes,
         images_bytes,
         total_items,
         trashed_items,
         pinned_items,
+        limit_enabled,
+        max_items,
+        max_size_mb,
+        warn_at_percent,
+        usage_percent,
+        limit_hit,
     })
+}
+
+pub fn quick_clear(conn: &Connection, scope: &str) -> Result<usize, rusqlite::Error> {
+    let now = now_epoch_ms();
+    match scope {
+        "trash" => empty_trash(conn),
+        "unpinned" => conn.execute(
+            "UPDATE items SET deleted_at = ?1 WHERE deleted_at IS NULL AND pinned = 0",
+            params![now],
+        ),
+        "oldest_half" => {
+            let count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL AND pinned = 0",
+                [],
+                |r| r.get(0),
+            )?;
+            let to_trash = (count / 2).max(1);
+            conn.execute(
+                "UPDATE items SET deleted_at = ?1
+                 WHERE id IN (
+                   SELECT id FROM items WHERE deleted_at IS NULL AND pinned = 0
+                   ORDER BY last_used_at ASC, id ASC LIMIT ?2
+                 )",
+                params![now, to_trash],
+            )
+        }
+        "purge_unpinned" => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT image_path, thumb_path FROM items WHERE deleted_at IS NULL AND pinned = 0",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                ))
+            })?;
+            let mut paths = Vec::new();
+            for row in rows {
+                paths.push(row?);
+            }
+            let deleted = conn.execute(
+                "DELETE FROM items WHERE deleted_at IS NULL AND pinned = 0",
+                [],
+            )?;
+            for (img, thumb) in paths {
+                remove_file_if_exists(img.as_deref());
+                remove_file_if_exists(thumb.as_deref());
+            }
+            Ok(deleted)
+        }
+        _ => Ok(0),
+    }
+}
+
+pub fn enforce_storage_limits(
+    conn: &Connection,
+    settings: &crate::settings::SettingsStore,
+) -> Result<(), rusqlite::Error> {
+    if !settings.get_bool("storage.enableLimits", false) {
+        return Ok(());
+    }
+
+    let trash_days = settings.get_i64("storage.autoClearTrashDays", 0);
+    if trash_days > 0 {
+        let cutoff = now_epoch_ms() - trash_days * 86_400_000;
+        let mut stmt = conn.prepare_cached(
+            "SELECT image_path, thumb_path FROM items WHERE deleted_at IS NOT NULL AND deleted_at < ?1",
+        )?;
+        let rows = stmt.query_map(params![cutoff], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+            ))
+        })?;
+        let mut paths = Vec::new();
+        for row in rows {
+            paths.push(row?);
+        }
+        conn.execute(
+            "DELETE FROM items WHERE deleted_at IS NOT NULL AND deleted_at < ?1",
+            params![cutoff],
+        )?;
+        for (img, thumb) in paths {
+            remove_file_if_exists(img.as_deref());
+            remove_file_if_exists(thumb.as_deref());
+        }
+    }
+
+    if settings.get_bool("storage.autoPruneOnLimit", false) {
+        let max_items = settings.get_i64("storage.maxItems", 5000).max(1);
+        let active: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM items WHERE deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        if active > max_items {
+            let excess = active - max_items;
+            let now = now_epoch_ms();
+            conn.execute(
+                "UPDATE items SET deleted_at = ?1
+                 WHERE id IN (
+                   SELECT id FROM items WHERE deleted_at IS NULL AND pinned = 0
+                   ORDER BY last_used_at ASC, id ASC LIMIT ?2
+                 )",
+                params![now, excess],
+            )?;
+        }
+    }
+
+    Ok(())
 }
 
 pub fn clear_all_history(conn: &Connection, data_dir: &Path) -> Result<usize, rusqlite::Error> {

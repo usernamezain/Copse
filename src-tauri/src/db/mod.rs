@@ -397,4 +397,43 @@ mod tests {
         let html_item = res.items.iter().find(|i| i.kind == "html").expect("html");
         assert_eq!(html_item.html_content.as_deref(), Some("<b>Hello</b>"));
     }
+
+    #[test]
+    fn quick_clear_respects_pins_and_empties_trash() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrations::run_migrations(&mut conn).expect("migrations");
+
+        upsert_text(&conn, "keep-pinned", None).expect("ins 1");
+        upsert_text(&conn, "drop-1", None).expect("ins 2");
+        upsert_text(&conn, "drop-2", None).expect("ins 3");
+
+        let pin_id: i64 = conn
+            .query_row(
+                "SELECT id FROM items WHERE text_content = 'keep-pinned'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("pin_id");
+        queries::toggle_pin(&conn, pin_id).expect("pin");
+
+        let trashed = queries::quick_clear(&conn, "unpinned").expect("quick_clear unpinned");
+        assert_eq!(trashed, 2);
+        assert_eq!(
+            queries::list_items(&conn, "history", None, 15)
+                .expect("hist")
+                .items
+                .len(),
+            1
+        );
+        assert_eq!(
+            queries::list_items(&conn, "trash", None, 15)
+                .expect("trash")
+                .items
+                .len(),
+            2
+        );
+
+        let emptied = queries::quick_clear(&conn, "trash").expect("quick_clear trash");
+        assert_eq!(emptied, 2);
+    }
 }

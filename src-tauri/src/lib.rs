@@ -68,6 +68,7 @@ pub fn run() {
             commands::set_setting,
             commands::reset_setting,
             commands::get_storage_stats,
+            commands::quick_clear,
             commands::export_backup,
             commands::clear_all_history,
             #[cfg(debug_assertions)]
@@ -157,6 +158,13 @@ pub fn run() {
                         }
                     }
                     "quit" => {
+                        if let Some(store) = app.try_state::<settings::SettingsStore>()
+                            && store.get_bool("privacy.clearOnExit", false)
+                            && let Some(db) = app.try_state::<db::DbWriter>()
+                            && let Ok(conn) = db.open_readonly()
+                        {
+                            let _ = db::queries::quick_clear(&conn, "purge_unpinned");
+                        }
                         app.exit(0);
                     }
                     _ => {}

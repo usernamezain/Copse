@@ -301,10 +301,21 @@ pub fn reset_setting(
 }
 
 #[tauri::command]
-pub fn get_storage_stats(db: State<'_, DbWriter>) -> Result<StorageStats, String> {
+pub fn get_storage_stats(
+    db: State<'_, DbWriter>,
+    settings: State<'_, SettingsStore>,
+) -> Result<StorageStats, String> {
     let conn = db.open_readonly()?;
     let data_dir = db::app_data_dir()?;
-    queries::get_storage_stats(&conn, &data_dir).map_err(|e| format!("Failed to get stats: {e}"))
+    let _ = queries::enforce_storage_limits(&conn, &settings);
+    queries::get_storage_stats(&conn, &data_dir, &settings)
+        .map_err(|e| format!("Failed to get stats: {e}"))
+}
+
+#[tauri::command]
+pub fn quick_clear(db: State<'_, DbWriter>, scope: String) -> Result<usize, String> {
+    let conn = db.open_readonly()?;
+    queries::quick_clear(&conn, &scope).map_err(|e| format!("Failed to quick clear: {e}"))
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
