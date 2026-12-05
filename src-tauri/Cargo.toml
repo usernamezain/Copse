@@ -1,6 +1,6 @@
 [package]
 name = "copse"
-version = "0.2.0"
+version = "0.3.0"
 description = "Copse - Fast, low-memory Windows clipboard manager"
 authors = ["Zain Ali Mughal"]
 edition = "2024"

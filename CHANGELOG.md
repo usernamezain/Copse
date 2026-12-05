@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+- feat: add Windows OCR, color/link previews, in-app updater, and publisher metadata
+- feat(storage-privacy): advanced storage limits, auto-prune, quick-clear popup banner, and custom secret masking
+
+
 ## [0.2.0] - 2026-12-05
 
 - feat(v2): quick paste Ctrl+1..9, text transforms, and visual README
