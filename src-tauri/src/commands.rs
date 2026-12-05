@@ -378,6 +378,23 @@ pub fn check_for_updates() -> Result<crate::updater::UpdateCheckResult, String> 
     crate::updater::check_for_updates()
 }
 
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only http(s) URLs are allowed".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| format!("Failed to open browser: {e}"))?;
+    }
+    Ok(())
+}
+
 #[cfg(debug_assertions)]
 #[tauri::command]
 pub fn seed_test_data(db: State<'_, DbWriter>) -> Result<String, String> {

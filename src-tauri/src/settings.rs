@@ -175,6 +175,30 @@ pub fn settings_schema() -> Vec<SettingDef> {
             description: "Play the Copse brand intro when opening the main window.".into(),
         },
         SettingDef {
+            key: "appearance.showTransforms".into(),
+            kind: SettingKind::Boolean,
+            default: json!(true),
+            min: None,
+            max: None,
+            options: None,
+            label: "Show text transforms".into(),
+            category: "Appearance".into(),
+            description: "Show Transform controls (Trim, UPPERCASE, JSON Prettify) on text items."
+                .into(),
+        },
+        SettingDef {
+            key: "appearance.showSmartPreviews".into(),
+            kind: SettingKind::Boolean,
+            default: json!(true),
+            min: None,
+            max: None,
+            options: None,
+            label: "Show color swatches & link badges".into(),
+            category: "Appearance".into(),
+            description: "Display color squares on hex/RGB values and domain badges on URLs."
+                .into(),
+        },
+        SettingDef {
             key: "capture.maxImageMb".into(),
             kind: SettingKind::Number,
             default: json!(25),

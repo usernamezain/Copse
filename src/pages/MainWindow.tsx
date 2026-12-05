@@ -93,6 +93,11 @@ export function MainWindow() {
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
+  const [transformStatus, setTransformStatus] = useState<{
+    id: number;
+    text: string;
+    isError?: boolean;
+  } | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -301,12 +306,14 @@ export function MainWindow() {
               {rowVirtualizer.getVirtualItems().map((vRow) => {
                 const item = items[vRow.index];
                 if (!item) return null;
+                const showSmartPreviews = settings['appearance.showSmartPreviews'] !== false;
+                const showTransforms = settings['appearance.showTransforms'] !== false;
                 const colorSwatch =
-                  item.kind === 'text' || item.kind === 'html'
+                  showSmartPreviews && (item.kind === 'text' || item.kind === 'html')
                     ? extractColorSwatch(item.text_content)
                     : null;
                 const urlDomain =
-                  item.kind === 'text' || item.kind === 'html'
+                  showSmartPreviews && (item.kind === 'text' || item.kind === 'html')
                     ? extractUrlDomain(item.text_content)
                     : null;
                 return (
@@ -394,21 +401,62 @@ export function MainWindow() {
                       </div>
 
                       <div style={{ display: 'flex', gap: 8, flexShrink: 0, alignItems: 'center' }}>
-                        {item.text_content && (
+                        {transformStatus?.id === item.id && (
+                          <span
+                            style={{
+                              fontSize: '0.75rem',
+                              color: transformStatus.isError
+                                ? 'var(--accent)'
+                                : 'var(--text-sub)',
+                              maxWidth: 160,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                            title={transformStatus.text}
+                          >
+                            {transformStatus.text}
+                          </span>
+                        )}
+                        {showTransforms && item.text_content && (
                           <select
                             aria-label="Transform and copy"
                             defaultValue=""
                             className="copse-select"
                             style={{ width: 'auto', padding: '6px 10px', fontSize: '0.78rem' }}
                             onChange={(e) => {
-                              const mode = e.target.value;
-                              e.target.value = '';
+                              const selectEl = e.currentTarget;
+                              const mode = selectEl.value;
+                              const label =
+                                selectEl.options[selectEl.selectedIndex]?.text ?? mode;
+                              selectEl.value = '';
+                              selectEl.blur();
                               if (!mode) return;
-                              void invoke('transform_and_paste', {
+                              void invoke<string>('transform_and_paste', {
                                 id: item.id,
                                 mode,
                                 pasteNow: false,
-                              });
+                              })
+                                .then(() => {
+                                  setTransformStatus({ id: item.id, text: `Copied (${label})` });
+                                  window.setTimeout(() => {
+                                    setTransformStatus((cur) =>
+                                      cur?.id === item.id ? null : cur,
+                                    );
+                                  }, 2200);
+                                })
+                                .catch((err) => {
+                                  setTransformStatus({
+                                    id: item.id,
+                                    text: String(err),
+                                    isError: true,
+                                  });
+                                  window.setTimeout(() => {
+                                    setTransformStatus((cur) =>
+                                      cur?.id === item.id ? null : cur,
+                                    );
+                                  }, 3500);
+                                });
                             }}
                           >
                             <option value="" disabled>
@@ -518,15 +566,17 @@ export function MainWindow() {
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 {updateInfo?.update_available && (
-                  <a
-                    href={updateInfo.download_url ?? updateInfo.release_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="copse-btn-primary"
-                    style={{ textDecoration: 'none', padding: '7px 14px', fontSize: '0.84rem' }}
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      const url = updateInfo.download_url ?? updateInfo.release_url;
+                      void invoke('open_external_url', { url }).catch((err) =>
+                        setUpdateError(String(err)),
+                      );
+                    }}
                   >
                     Download v{updateInfo.latest_version}
-                  </a>
+                  </Button>
                 )}
                 <Button
                   variant="secondary"

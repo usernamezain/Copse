@@ -73,6 +73,7 @@ pub fn run() {
             commands::export_backup,
             commands::clear_all_history,
             commands::check_for_updates,
+            commands::open_external_url,
             #[cfg(debug_assertions)]
             commands::seed_test_data,
         ])

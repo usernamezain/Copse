@@ -89,6 +89,8 @@ export function Popup() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [maskSecrets, setMaskSecrets] = useState(false);
   const [maskCustom, setMaskCustom] = useState('');
+  const [showTransforms, setShowTransforms] = useState(true);
+  const [showSmartPreviews, setShowSmartPreviews] = useState(true);
   const [paused, setPaused] = useState(false);
   const [storageAlert, setStorageAlert] = useState<StorageStats | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -156,6 +158,8 @@ export function Popup() {
       }
       setMaskSecrets(s['privacy.maskSecrets'] === true);
       setMaskCustom(String(s['privacy.maskCustomPatterns'] ?? ''));
+      setShowTransforms(s['appearance.showTransforms'] !== false);
+      setShowSmartPreviews(s['appearance.showSmartPreviews'] !== false);
       setPaused(s['capture.paused'] === true);
     };
 
@@ -477,9 +481,13 @@ export function Popup() {
             const active = idx === selectedIndex;
             const text = item.text_content ?? '';
             const colorSwatch =
-              item.kind === 'text' || item.kind === 'html' ? extractColorSwatch(text) : null;
+              showSmartPreviews && (item.kind === 'text' || item.kind === 'html')
+                ? extractColorSwatch(text)
+                : null;
             const urlDomain =
-              item.kind === 'text' || item.kind === 'html' ? extractUrlDomain(text) : null;
+              showSmartPreviews && (item.kind === 'text' || item.kind === 'html')
+                ? extractUrlDomain(text)
+                : null;
             return (
               <button
                 key={item.id}
@@ -612,7 +620,8 @@ export function Popup() {
         )}
       </div>
 
-      {items[selectedIndex] &&
+      {showTransforms &&
+        items[selectedIndex] &&
         (items[selectedIndex].kind === 'text' || items[selectedIndex].kind === 'html') && (
           <div
             style={{
