@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-05
+
+- chore: remove Windows OCR to prevent UI freezes and keep Copse lightweight
+- fix: render branding intro GIF/MP4/WebM with proper RGB 0..255 scaling
+
+
 ## [0.3.1] - 2026-12-05
 
 - fix: allow Copse images directory in Tauri assetProtocol scope
