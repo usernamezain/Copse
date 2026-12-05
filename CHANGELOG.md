@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+- fix: allow Copse images directory in Tauri assetProtocol scope
+
+
 ## [0.3.0] - 2026-12-05
 
 - feat: add Windows OCR, color/link previews, in-app updater, and publisher metadata
