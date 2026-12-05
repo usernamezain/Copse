@@ -7,4 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+- feat(v2): quick paste Ctrl+1..9, text transforms, and visual README
+- docs: add context.md for session handoff [skip ci]
+
+
 - Initial Phase 0 scaffold and design foundation.
