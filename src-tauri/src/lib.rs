@@ -120,6 +120,11 @@ pub fn run() {
         )
         .setup(|app| {
             let data_dir = db::app_data_dir().map_err(std::io::Error::other)?;
+            let images_dir = data_dir.join("images");
+            let _ = std::fs::create_dir_all(&images_dir);
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(&images_dir, true);
             let settings_store = settings::SettingsStore::load(data_dir.join("settings.json"));
             let acrylic_enabled = settings_store.get_bool("appearance.acrylic", true);
             app.manage(settings_store.clone());

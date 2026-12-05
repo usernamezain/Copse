@@ -30,7 +30,8 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "$APPDATA/Copse/images/**"
+          "$DATA/Copse/images/**",
+          "$APPDATA/images/**"
         ]
       }
     }
