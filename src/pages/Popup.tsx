@@ -520,24 +520,8 @@ export function Popup() {
                         flexShrink: 0,
                       }}
                     />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
-                        Image · {item.width ?? 0} × {item.height ?? 0}
-                      </div>
-                      {text && (
-                        <div
-                          style={{
-                            fontSize: '0.74rem',
-                            color: 'var(--text-muted)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            maxWidth: 300,
-                          }}
-                        >
-                          OCR: {highlightText(maskSecretPreview(text, maskSecrets, maskCustom), query)}
-                        </div>
-                      )}
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                      Image · {item.width ?? 0} × {item.height ?? 0}
                     </div>
                   </div>
                 ) : (

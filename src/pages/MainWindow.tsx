@@ -93,7 +93,6 @@ export function MainWindow() {
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
-  const [ocrBusyId, setOcrBusyId] = useState<number | null>(null);
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -379,9 +378,7 @@ export function MainWindow() {
                               </span>
                             )}
                             {item.kind === 'image'
-                              ? item.text_content
-                                ? `Image (${item.width ?? 0} × ${item.height ?? 0}) · OCR: ${item.text_content}`
-                                : `Image (${item.width ?? 0} × ${item.height ?? 0})`
+                              ? `Image (${item.width ?? 0} × ${item.height ?? 0})`
                               : maskSecretPreview(
                                   item.text_content ?? '',
                                   settings['privacy.maskSecrets'] === true,
@@ -397,20 +394,6 @@ export function MainWindow() {
                       </div>
 
                       <div style={{ display: 'flex', gap: 8, flexShrink: 0, alignItems: 'center' }}>
-                        {item.kind === 'image' && (
-                          <Button
-                            variant="secondary"
-                            onClick={() => {
-                              if (ocrBusyId === item.id) return;
-                              setOcrBusyId(item.id);
-                              void invoke<string | null>('ocr_image', { id: item.id })
-                                .then(() => loadList(tab, query))
-                                .finally(() => setOcrBusyId(null));
-                            }}
-                          >
-                            {ocrBusyId === item.id ? 'OCR…' : 'OCR'}
-                          </Button>
-                        )}
                         {item.text_content && (
                           <select
                             aria-label="Transform and copy"

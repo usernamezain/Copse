@@ -29,10 +29,6 @@ pub enum DbCommand {
         saved: crate::images::SavedImage,
         source_app: Option<String>,
     },
-    UpdateImageOcr {
-        hash: [u8; 32],
-        text: String,
-    },
 }
 
 #[derive(Clone)]
@@ -186,7 +182,6 @@ impl DbWriter {
 
         let conn = open_connection(&db_path).map_err(|e| format!("Failed to open DB: {e}"))?;
         let (tx, rx) = mpsc::channel::<DbCommand>();
-        let tx_ocr = tx.clone();
 
         thread::Builder::new()
             .name("copse-db-writer".to_string())
@@ -207,28 +202,7 @@ impl DbWriter {
                             let _ = upsert_files(&conn, &paths, source_app.as_deref());
                         }
                         DbCommand::UpsertImage { saved, source_app } => {
-                            if upsert_image(&conn, &saved, source_app.as_deref()).is_ok() {
-                                let img_path = saved.image_path.clone();
-                                let hash = saved.hash;
-                                let tx_bg = tx_ocr.clone();
-                                let _ = thread::Builder::new().name("copse-ocr".to_string()).spawn(
-                                    move || {
-                                        if let Some(text) =
-                                            crate::ocr::extract_text_from_png(Path::new(&img_path))
-                                        {
-                                            let _ = tx_bg
-                                                .send(DbCommand::UpdateImageOcr { hash, text });
-                                        }
-                                    },
-                                );
-                            }
-                        }
-                        DbCommand::UpdateImageOcr { hash, text } => {
-                            let _ = conn.execute(
-                                "UPDATE items SET text_content = ?1
-                                 WHERE hash = ?2 AND (text_content IS NULL OR text_content = '')",
-                                params![text, hash.as_slice()],
-                            );
+                            let _ = upsert_image(&conn, &saved, source_app.as_deref());
                         }
                     }
                 }
